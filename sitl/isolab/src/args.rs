@@ -17,6 +17,7 @@ pub enum Scenario {
     RadioSurvivesDisconnect,
     VespulaRadioForwarding,
     RadioWithoutSam,
+    ServoDisconnect,
 }
 
 impl Args {
@@ -59,6 +60,7 @@ impl Scenario {
             "radio-survives-disconnect" => Ok(Self::RadioSurvivesDisconnect),
             "vespula-radio-forwarding" => Ok(Self::VespulaRadioForwarding),
             "radio-without-sam" => Ok(Self::RadioWithoutSam),
+            "servo-disconnect" => Ok(Self::ServoDisconnect),
             _ => bail!("unknown scenario: {value}"),
         }
     }
@@ -69,6 +71,7 @@ impl Scenario {
             Self::RadioSurvivesDisconnect => "radio-survives-disconnect",
             Self::VespulaRadioForwarding => "vespula-radio-forwarding",
             Self::RadioWithoutSam => "radio-without-sam",
+            Self::ServoDisconnect => "servo-disconnect",
         }
     }
 }
