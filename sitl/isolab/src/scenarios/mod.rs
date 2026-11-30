@@ -1,7 +1,8 @@
 use std::{
+    ffi::OsStr,                    
     fs,
-    path::Path,
-    time::{Duration, Instant},
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{bail, Result};
@@ -16,17 +17,25 @@ use crate::{
     topology::servo_flight::{ServoFlightLab, NS_FLIGHT, NS_SERVO},
 };
 
+#[derive(Debug, serde::Deserialize)]
+  struct TimestampedVehicleState {
+      timestamp: f64,
+      state: common::comm::VehicleState,
+  }
+
+
 pub async fn run(args: &Args) -> Result<()> {
     match args.scenario {
         Scenario::DefaultSourceUmbilical => run_default_source(args).await,
         Scenario::RadioSurvivesDisconnect => run_radio_survives_disconnect(args).await,
         Scenario::VespulaRadioForwarding => run_vespula_radio(args).await,
         Scenario::RadioWithoutSam => run_radio_without_sam(args).await,
+        Scenario::ServoDisconnect => run_servo_disconnect(args).await,
     }
 }
 
 struct Harness {
-    _servo: ManagedChild,
+    servo: Option<ManagedChild>,
     _flight: ManagedChild,
     lab: ServoFlightLab,
     sam: Option<ManagedChild>,
@@ -63,7 +72,7 @@ impl Harness {
         })?;
 
         Ok(Self {
-            _servo: servo,
+            servo: Some(servo),
             _flight: flight,
             lab,
             sam: None,
@@ -80,6 +89,10 @@ impl Harness {
             log_path: Path::new("/tmp/isolab-sam.log"),
         })?);
         Ok(())
+    }
+
+    fn kill_servo(&mut self) {
+        self.servo = None;
     }
 }
 
@@ -260,4 +273,85 @@ async fn run_radio_without_sam(args: &Args) -> Result<()> {
     client::assert_expected_shape(&radio_state, 10, 12, 0)?;
 
     Ok(())
+}
+
+fn newest_log_file(dir: &Path) -> Result<Option<PathBuf>> {
+    if !dir.exists() {
+        return Ok(None);
+    }
+
+    let mut newest: Option<(PathBuf, SystemTime)> = None;
+
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+
+        if path.extension() != Some(OsStr::new("postcard")){
+            continue;
+        }
+
+        let modified = entry.metadata()?.modified()?;
+
+        let is_newer = match &newest {
+              None => true,
+              Some((_, prev)) => modified > *prev,
+          };
+          if is_newer {
+              newest = Some((path, modified));
+          }
+    }
+
+    Ok(newest.map(|(p, _)| p))
+}
+
+fn read_log_records(path: &Path) -> Result<Vec<TimestampedVehicleState>> {
+    let bytes = fs::read(path)?;
+
+    let mut records = Vec::new();
+    let mut i = 0;
+
+    while i+8 <= bytes.len() {
+        let len_bytes: [u8; 8] = bytes[i..i + 8]
+              .try_into()
+              .expect("slice is exactly 8 bytes");
+          let len = usize::from_le_bytes(len_bytes);
+          i += 8; 
+
+          if i + len > bytes.len() {
+              break;
+          }
+
+          let record: TimestampedVehicleState = postcard::from_bytes(&bytes[i..i + len])?;
+          records.push(record);
+          i += len;
+    }
+
+    Ok(records)
+}
+
+async fn run_servo_disconnect(args: &Args) -> Result<()> {
+    let (mut harness, _) = setup(args).await?;
+    let log_dir = args.workdir.join("flight-home").join("flight_logs");
+
+    //waiting for log to get up and running
+    sleep(Duration::from_secs(2)).await;
+
+    harness.kill_servo();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if Instant::now() > deadline {
+            bail!("Flight did not enter abort stage within 10s after servo kill");
+        }
+
+        if let Some(path) = newest_log_file(&log_dir)? {
+            let records = read_log_records(&path)?;
+            if records.iter().any(|r| r.state.abort_stage.aborted) {
+                  return Ok(()); 
+              }
+        }
+
+        sleep(Duration::from_millis(200)).await;
+    }
+    
 }
