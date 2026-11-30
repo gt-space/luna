@@ -492,13 +492,9 @@ int main(void)
    	HAL_TIM_Base_Start(&htim8);
 
    	// Start up the DMA transcation which communicates with FC
-   	HAL_SPI_TransmitReceive_DMA(&hspi3,
-   								(uint8_t*) &doubleBuffReco[sendIdx],
-   								(uint8_t*) &fcData[sendIdx],
-   								MESSAGE_SIZE);
 
-       uint32_t lastTime = 0;
-       float32_t lastAltitude = 0.0f;
+    uint32_t lastTime = 0;
+    float32_t lastAltitude = 0.0f;
 
    	#ifdef PERF_ANALYSIS
    	volatile uint32_t times[2];
@@ -671,7 +667,6 @@ int main(void)
 	      __disable_irq();
 	      atomic_fetch_xor(&writeIdx, 1);
 	      atomic_fetch_xor(&sendIdx, 1);
-	      HAL_SPI_TransmitReceive_DMA(&hspi3, (uint8_t*) &doubleBuffReco[sendIdx], (uint8_t*) &fcData[sendIdx], MESSAGE_SIZE);
 	      __enable_irq();
 
 	      // Ensure that at least dt seconds have occured
@@ -1273,9 +1268,9 @@ static void MX_TIM2_Init(void)
 
   /* USER CODE END TIM2_Init 1 */
   htim2.Instance = TIM2;
-  htim2.Init.Prescaler = 0;
+  htim2.Init.Prescaler = 25000-1;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 4294967295;
+  htim2.Init.Period = 4294967294;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -1318,9 +1313,9 @@ static void MX_TIM5_Init(void)
 
   /* USER CODE END TIM5_Init 1 */
   htim5.Instance = TIM5;
-  htim5.Init.Prescaler = 0;
+  htim5.Init.Prescaler = 25000-1;
   htim5.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim5.Init.Period = 4294967295;
+  htim5.Init.Period = 11999999;
   htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim5) != HAL_OK)
@@ -1362,9 +1357,9 @@ static void MX_TIM6_Init(void)
 
   /* USER CODE END TIM6_Init 1 */
   htim6.Instance = TIM6;
-  htim6.Init.Prescaler = 0;
+  htim6.Init.Prescaler = 25000-1;
   htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim6.Init.Period = 65535;
+  htim6.Init.Period = 9999;
   htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim6) != HAL_OK)
   {
@@ -1445,9 +1440,9 @@ static void MX_TIM13_Init(void)
 
   /* USER CODE END TIM13_Init 1 */
   htim13.Instance = TIM13;
-  htim13.Init.Prescaler = 0;
+  htim13.Init.Prescaler = 250-1;
   htim13.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim13.Init.Period = 65535;
+  htim13.Init.Period = 9999;
   htim13.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim13.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim13) != HAL_OK)
@@ -1476,9 +1471,9 @@ static void MX_TIM14_Init(void)
 
   /* USER CODE END TIM14_Init 1 */
   htim14.Instance = TIM14;
-  htim14.Init.Prescaler = 0;
+  htim14.Init.Prescaler = 250-1;
   htim14.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim14.Init.Period = 65535;
+  htim14.Init.Period = 2499;
   htim14.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim14.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim14) != HAL_OK)
@@ -1559,16 +1554,19 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(SD_CS_GPIO_Port, SD_CS_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOH, SD_CS_Pin|nCS_MAG_C_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(nCS_MAG_C_GPIO_Port, nCS_MAG_C_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(STATUS_LED_GPIO_Port, STATUS_LED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, STATUS_LED_Pin|nCS_BARO_A_Pin|nCS_BARO_C_Pin|nCS_IMU_C_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, nCS_BARO_A_Pin|nCS_BARO_C_Pin|nCS_IMU_C_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(nCS_BARO_B_GPIO_Port, nCS_BARO_B_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, nCS_IMU_A_Pin|nCS_IMU_B_Pin|nCS_MAG_B_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, nCS_MAG_A_Pin|nCS_BARO_B_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pins : SD_CS_Pin nCS_MAG_C_Pin */
   GPIO_InitStruct.Pin = SD_CS_Pin|nCS_MAG_C_Pin;
@@ -1584,12 +1582,31 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : nCS_BARO_B_Pin */
-  GPIO_InitStruct.Pin = nCS_BARO_B_Pin;
+  /*Configure GPIO pins : nCS_IMU_A_Pin nCS_IMU_B_Pin nCS_MAG_B_Pin */
+  GPIO_InitStruct.Pin = nCS_IMU_A_Pin|nCS_IMU_B_Pin|nCS_MAG_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(nCS_BARO_B_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : INT1_IMU_A_Pin INT1_IMU_B_Pin INT2_IMU_B_Pin */
+  GPIO_InitStruct.Pin = INT1_IMU_A_Pin|INT1_IMU_B_Pin|INT2_IMU_B_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : INT2_IMU_A_Pin */
+  GPIO_InitStruct.Pin = INT2_IMU_A_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(INT2_IMU_A_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : nCS_MAG_A_Pin nCS_BARO_B_Pin */
+  GPIO_InitStruct.Pin = nCS_MAG_A_Pin|nCS_BARO_B_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pins : EFUSE_PG_Pin INT2_IMU_C_Pin INT1_IMU_C_Pin */
   GPIO_InitStruct.Pin = EFUSE_PG_Pin|INT2_IMU_C_Pin|INT1_IMU_C_Pin;

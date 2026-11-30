@@ -26,8 +26,8 @@
 #include "main.h"
 
 #define CREATE_MAT_F32(name, rows, cols)              \
-    float32_t name##Data[(rows) * (cols)] = {0};             \
-    arm_matrix_instance_f32 name;                            \
+    static float32_t name##Data[(rows) * (cols)] = {0};             \
+    static arm_matrix_instance_f32 name;                            \
     arm_mat_init_f32(&(name), (rows), (cols), name##Data);
 
 #define SPEEDOFSOUND 295.069495691898f

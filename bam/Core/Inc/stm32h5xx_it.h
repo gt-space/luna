@@ -59,6 +59,8 @@ void GPDMA1_Channel3_IRQHandler(void);
 void GPDMA1_Channel4_IRQHandler(void);
 void GPDMA1_Channel5_IRQHandler(void);
 void ADC1_IRQHandler(void);
+void TIM2_IRQHandler(void);
+void TIM6_IRQHandler(void);
 void UART5_IRQHandler(void);
 void TIM13_IRQHandler(void);
 void TIM14_IRQHandler(void);
