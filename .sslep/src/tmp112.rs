@@ -48,19 +48,11 @@ impl Tmp112 {
     }
 
     // Read any 16-bit TMP112 register
-    fn read_register<I: I2c>(
-        &self,
-        i2c: &mut I,
-        register: u8,
-    ) -> Result<u16, I::Error> {
+    fn read_register<I: I2c>(&self, i2c: &mut I, register: u8) -> Result<u16, I::Error> {
         let mut buffer = [0u8; 2];
 
         //not continuously requesting data from sensor, need to request first
-        i2c.write_read(
-            self.address,
-            &[register],
-            &mut buffer,
-        )?;
+        i2c.write_read(self.address, &[register], &mut buffer)?;
 
         Ok(u16::from_be_bytes(buffer))
     }
@@ -74,26 +66,16 @@ impl Tmp112 {
     ) -> Result<(), I::Error> {
         let [msb, lsb] = value.to_be_bytes();
 
-        i2c.write(
-            self.address,
-            &[register, msb, lsb],
-        )
+        i2c.write(self.address, &[register, msb, lsb])
     }
 
     // Read the configuration register
-    pub fn read_config<I: I2c>(
-        &self,
-        i2c: &mut I,
-    ) -> Result<u16, I::Error> {
+    pub fn read_config<I: I2c>(&self, i2c: &mut I) -> Result<u16, I::Error> {
         self.read_register(i2c, CONFIG_REGISTER)
     }
 
     // Write the configuration register
-    pub fn write_config<I: I2c>(
-        &self,
-        i2c: &mut I,
-        config: u16,
-    ) -> Result<(), I::Error> {
+    pub fn write_config<I: I2c>(&self, i2c: &mut I, config: u16) -> Result<(), I::Error> {
         self.write_register(i2c, CONFIG_REGISTER, config)
     }
 
@@ -110,10 +92,7 @@ impl Tmp112 {
     }
 
     // Read current temperature in Celsius
-    pub fn read_temperature_celsius<I: I2c>(
-        &self,
-        i2c: &mut I,
-    ) -> Result<f32, I::Error> {
+    pub fn read_temperature_celsius<I: I2c>(&self, i2c: &mut I) -> Result<f32, I::Error> {
         let config = self.read_config(i2c)?;
 
         let extended = (config & EXTENDED_MODE_BIT) != 0;
@@ -124,20 +103,14 @@ impl Tmp112 {
     }
 
     // Read current temperature in Fahrenheit
-    pub fn read_temperature_fahrenheit<I: I2c>(
-        &self,
-        i2c: &mut I,
-    ) -> Result<f32, I::Error> {
+    pub fn read_temperature_fahrenheit<I: I2c>(&self, i2c: &mut I) -> Result<f32, I::Error> {
         let celsius = self.read_temperature_celsius(i2c)?;
 
         Ok(celsius * 9.0 / 5.0 + 32.0)
     }
 
     // Read the low temperature threshold
-    pub fn read_low_threshold<I: I2c>(
-        &self,
-        i2c: &mut I,
-    ) -> Result<f32, I::Error> {
+    pub fn read_low_threshold<I: I2c>(&self, i2c: &mut I) -> Result<f32, I::Error> {
         let config = self.read_config(i2c)?;
         let extended = (config & EXTENDED_MODE_BIT) != 0;
 
@@ -147,10 +120,7 @@ impl Tmp112 {
     }
 
     // Read the high temperature threshold
-    pub fn read_high_threshold<I: I2c>(
-        &self,
-        i2c: &mut I,
-    ) -> Result<f32, I::Error> {
+    pub fn read_high_threshold<I: I2c>(&self, i2c: &mut I) -> Result<f32, I::Error> {
         let config = self.read_config(i2c)?;
         let extended = (config & EXTENDED_MODE_BIT) != 0;
 
@@ -161,11 +131,7 @@ impl Tmp112 {
 
     // Enable or disable shutdown mode.
     // enabled = true means stop continuous conversions.
-    pub fn set_shutdown<I: I2c>(
-        &self,
-        i2c: &mut I,
-        enabled: bool,
-    ) -> Result<(), I::Error> {
+    pub fn set_shutdown<I: I2c>(&self, i2c: &mut I, enabled: bool) -> Result<(), I::Error> {
         let mut config = self.read_config(i2c)?;
 
         if enabled {
@@ -178,10 +144,7 @@ impl Tmp112 {
     }
 
     // Check whether the sensor is in shutdown mode
-    pub fn is_shutdown<I: I2c>(
-        &self,
-        i2c: &mut I,
-    ) -> Result<bool, I::Error> {
+    pub fn is_shutdown<I: I2c>(&self, i2c: &mut I) -> Result<bool, I::Error> {
         let config = self.read_config(i2c)?;
 
         Ok((config & SHUTDOWN_BIT) != 0)
@@ -195,16 +158,10 @@ mod tests {
     #[test]
     fn temperature_conversion() {
         // 25 degrees Celsius
-        assert_eq!(
-            Tmp112::decode_temperature(0x1900, false),
-            25.0
-        );
+        assert_eq!(Tmp112::decode_temperature(0x1900, false), 25.0);
 
         // -10 degrees Celsius
-        assert_eq!(
-            Tmp112::decode_temperature(0xF600, false),
-            -10.0
-        );
+        assert_eq!(Tmp112::decode_temperature(0xF600, false), -10.0);
     }
 
     #[test]

@@ -7,8 +7,8 @@ use std::{
 };
 
 use common::comm::{
-  flight::DataMessage,
-  sslep::{SslepDataPoint, SslepControlMessage},
+    flight::DataMessage,
+    sslep::{SslepControlMessage, SslepDataPoint},
 };
 
 use jeflog::{pass, warn};
@@ -27,22 +27,16 @@ const RETRY_DELAY: Duration = Duration::from_millis(100);
 fn create_udp_socket(port: u16) -> UdpSocket {
     loop {
         match UdpSocket::bind(("0.0.0.0", port)) {
-            Ok(socket) => {
-                match socket.set_nonblocking(true) {
-                    Ok(()) => return socket,
+            Ok(socket) => match socket.set_nonblocking(true) {
+                Ok(()) => return socket,
 
-                    Err(e) => {
-                        eprintln!(
-                            "Failed to configure socket {port}: {e}"
-                        );
-                    }
+                Err(e) => {
+                    eprintln!("Failed to configure socket {port}: {e}");
                 }
-            }
+            },
 
             Err(e) => {
-                eprintln!(
-                    "Failed to bind socket {port}: {e}"
-                );
+                eprintln!("Failed to bind socket {port}: {e}");
             }
         }
 
@@ -50,11 +44,9 @@ fn create_udp_socket(port: u16) -> UdpSocket {
     }
 }
 
-
 pub fn establish_flight_computer_connection(
     data: &mut ConnectData,
 ) -> (UdpSocket, UdpSocket, SocketAddr, String, AbortInfo) {
-
     let mut buf = [0u8; 1024];
 
     // 1. Create the data socket.
@@ -96,17 +88,13 @@ pub fn establish_flight_computer_connection(
             break *cached_address;
         }
 
-        let fc_hostname = FC_ADDR
-            .get()
-            .expect("FC_ADDR has not been initialized");
+        let fc_hostname = FC_ADDR.get().expect("FC_ADDR has not been initialized");
 
         // FC_ADDR stores the hostname without ".local".
         let address = format!("{fc_hostname}.local:{DATA_PORT}")
             .to_socket_addrs()
             .ok()
-            .and_then(|mut addrs| {
-                addrs.find(|addr| addr.is_ipv4())
-            });
+            .and_then(|mut addrs| addrs.find(|addr| addr.is_ipv4()));
 
         if let Some(address) = address {
             // Cache the resolved address for reconnections.
@@ -136,8 +124,7 @@ pub fn establish_flight_computer_connection(
     // 5. Create the identity handshake.
     let identity = DataMessage::Identity(hostname.clone());
 
-    let packet = postcard::to_allocvec(&identity)
-        .expect("Could not serialize identity");
+    let packet = postcard::to_allocvec(&identity).expect("Could not serialize identity");
 
     // 6. Send handshake until the FC responds.
     loop {
@@ -149,23 +136,22 @@ pub fn establish_flight_computer_connection(
 
         // Process a bounded number of queued responses.
         for _ in 0..16 {
-            let (size, sender) =
-                match data_socket.recv_from(&mut buf) {
-                    Ok(result) => result,
+            let (size, sender) = match data_socket.recv_from(&mut buf) {
+                Ok(result) => result,
 
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                        break;
-                    }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    break;
+                }
 
-                    Err(e) if e.kind() == ErrorKind::Interrupted => {
-                        continue;
-                    }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {
+                    continue;
+                }
 
-                    Err(e) => {
-                        eprintln!("FC receive error: {e}");
-                        break;
-                    }
-                };
+                Err(e) => {
+                    eprintln!("FC receive error: {e}");
+                    break;
+                }
+            };
 
             // Ignore other senders.
             if sender.ip() != fc_address.ip() {
@@ -173,27 +159,21 @@ pub fn establish_flight_computer_connection(
             }
 
             // Deserialize the FC's response.
-            let message =
-                match postcard::from_bytes::<DataMessage>(
-                    &buf[..size]
-                ) {
-                    Ok(message) => message,
+            let message = match postcard::from_bytes::<DataMessage>(&buf[..size]) {
+                Ok(message) => message,
 
-                    Err(e) => {
-                        eprintln!(
-                            "Could not deserialize FC response: {e}"
-                        );
-                        continue;
-                    }
-                };
+                Err(e) => {
+                    eprintln!("Could not deserialize FC response: {e}");
+                    continue;
+                }
+            };
 
             match message {
                 DataMessage::Identity(id) => {
                     println!("Connected to FC: {id}");
 
                     // 7. Reset connection/heartbeat state.
-                    data.abort_info.last_heard_from_fc =
-                        Instant::now();
+                    data.abort_info.last_heard_from_fc = Instant::now();
 
                     data.abort_info.received_abort = false;
                     data.abort_info.time_aborted = None;
@@ -213,9 +193,7 @@ pub fn establish_flight_computer_connection(
                 }
 
                 _ => {
-                    eprintln!(
-                        "Unexpected message during FC handshake"
-                    );
+                    eprintln!("Unexpected message during FC handshake");
                 }
             }
         }
@@ -225,14 +203,14 @@ pub fn establish_flight_computer_connection(
 }
 
 pub fn send_data(
-  socket: &UdpSocket,
-  address: &SocketAddr,
-  hostname: String,
-  datapoints: Vec<SslepDataPoint>,
+    socket: &UdpSocket,
+    address: &SocketAddr,
+    hostname: String,
+    datapoints: Vec<SslepDataPoint>,
 ) {
-  let mut buffer: [u8; 2048] = [0; 2048];
-  let data = DataMessage::Sslep(hostname, Cow::Owned(datapoints));
-  let seralized = match postcard::to_slice(&data, &mut buffer) {
+    let mut buffer: [u8; 2048] = [0; 2048];
+    let data = DataMessage::Sslep(hostname, Cow::Owned(datapoints));
+    let seralized = match postcard::to_slice(&data, &mut buffer) {
         Ok(slice) => {
             //pass!("Sliced data."); // don't need to see this everytime
             slice
@@ -259,48 +237,48 @@ pub fn check_heartbeat(
     my_commmand_socket: &UdpSocket,
     last_heard_from_fc: Instant,
 ) -> (Instant, bool) {
-  let delta = Instant::now() - last_heard_from_fc;
+    let delta = Instant::now() - last_heard_from_fc;
     if delta > HEARTBEAT_TIME_LIMIT {
-      return (last_heard_from_fc, true);
+        return (last_heard_from_fc, true);
     }
 
     let mut data_buffer: [u8; 256] = [0; 256];
 
     let mut command_buffer: [u8; 256] = [0; 256];
 
-    match data_socket.recv_from(&mut data_buffer) {
+    match my_data_socket.recv_from(&mut data_buffer) {
         Ok((size, _)) => match postcard::from_bytes::<DataMessage>(&data_buffer[..size]) {
-          Ok(message) => match message {
-            DataMessage::FlightHeartbeat => return (Instant::now(), false),
-            _ => warn!("Message was not a Flight Heartbeat"),
-          },
+            Ok(message) => match message {
+                DataMessage::FlightHeartbeat => return (Instant::now(), false),
+                _ => warn!("Message was not a Flight Heartbeat"),
+            },
 
-          Err(e) => {
-            warn!("Could not deserialize data from FC ({e}), continuing...")
-          }
+            Err(e) => {
+                warn!("Could not deserialize data from FC ({e}), continuing...")
+            }
         },
 
         Err(_e) => {} // did not receive data from FC
     }
-      // did not receive anything in data socket, so now checking for command
-      // have to peek and not recv so that the command remains in the buffer
-      // for when it must be executed later on
-      match command_socket.peek_from(&mut command_buffer) {
-          Ok((size, _)) => {
-              match postcard::from_bytes::<SslepControlMessage>(&command_buffer[..size]) {
-                  Ok(_) => return (Instant::now(), false), // don't care about contents
+    // did not receive anything in data socket, so now checking for command
+    // have to peek and not recv so that the command remains in the buffer
+    // for when it must be executed later on
+    match command_socket.peek_from(&mut command_buffer) {
+        Ok((size, _)) => {
+            match postcard::from_bytes::<SslepControlMessage>(&command_buffer[..size]) {
+                Ok(_) => return (Instant::now(), false), // don't care about contents
 
-                  Err(e) => {
-                      warn!("Could not deserialize command from FC ({e}), continuing...")
-                  }
-              }
-          }
+                Err(e) => {
+                    warn!("Could not deserialize command from FC ({e}), continuing...")
+                }
+            }
+        }
 
-          Err(_e) => {} // did not receive command from FC
-      }
+        Err(_e) => {} // did not receive command from FC
+    }
 
-      // At this point a Flight Heartbeat nor a SslepControlMessage has been
-      // received. We are still under the timeout limit to abort so return the
-      // Instant and false to indiciate that we should NOT abort
-      (last_heard_from_fc, false)
+    // At this point a Flight Heartbeat nor a SslepControlMessage has been
+    // received. We are still under the timeout limit to abort so return the
+    // Instant and false to indiciate that we should NOT abort
+    (last_heard_from_fc, false)
 }

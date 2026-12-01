@@ -1,4 +1,3 @@
-
 use std::sync::{LazyLock, Mutex};
 
 use common::comm::{
@@ -7,13 +6,7 @@ use common::comm::{
 };
 
 use crate::pins::{
-    GPIO_CONTROLLER,
-    ESC_A_ENABLE,
-    ESC_B_ENABLE,
-    MAINS_ENABLE,
-    PRECHARGE_ENABLE,
-    PWM0,
-    PWM1,
+    ESC_A_ENABLE, ESC_B_ENABLE, GPIO_CONTROLLER, MAINS_ENABLE, PRECHARGE_ENABLE, PWM0, PWM1,
 };
 
 #[derive(Debug)]
@@ -81,12 +74,9 @@ impl OutputPins {
 
 // Share GPIO outputs across commands.
 // Mutex prevents simultaneous mutable access.
-static OUTPUT_PINS: LazyLock<Mutex<OutputPins>> =
-    LazyLock::new(|| Mutex::new(OutputPins::new()));
+static OUTPUT_PINS: LazyLock<Mutex<OutputPins>> = LazyLock::new(|| Mutex::new(OutputPins::new()));
 
-fn with_pins<T>(
-    f: impl FnOnce(&mut OutputPins) -> T,
-) -> Result<T, CommandError> {
+fn with_pins<T>(f: impl FnOnce(&mut OutputPins) -> T) -> Result<T, CommandError> {
     let mut pins = OUTPUT_PINS
         .lock()
         .map_err(|_| CommandError::GpioLockPoisoned)?;
@@ -105,13 +95,9 @@ pub fn safe_shutdown() -> Result<(), CommandError> {
 }
 
 // Control precharge (GPIO23).
-pub fn set_precharge(
-    enabled: bool,
-) -> Result<(), CommandError> {
+pub fn set_precharge(enabled: bool) -> Result<(), CommandError> {
     if enabled {
-        return Err(CommandError::EnableNotVerified(
-            "precharge",
-        ));
+        return Err(CommandError::EnableNotVerified("precharge"));
     }
 
     with_pins(|pins| {
@@ -120,13 +106,9 @@ pub fn set_precharge(
 }
 
 // Control mains (GPIO24).
-pub fn set_mains(
-    enabled: bool,
-) -> Result<(), CommandError> {
+pub fn set_mains(enabled: bool) -> Result<(), CommandError> {
     if enabled {
-        return Err(CommandError::EnableNotVerified(
-            "mains",
-        ));
+        return Err(CommandError::EnableNotVerified("mains"));
     }
 
     with_pins(|pins| {
@@ -137,26 +119,19 @@ pub fn set_mains(
 // Control ESC enable pins.
 // Channel 0 = ESC A (GPIO25)
 // Channel 1 = ESC B (GPIO27)
-pub fn set_esc_enable(
-    channel: u8,
-    enabled: bool,
-) -> Result<(), CommandError> {
+pub fn set_esc_enable(channel: u8, enabled: bool) -> Result<(), CommandError> {
     if channel > 1 {
         return Err(CommandError::InvalidChannel(channel));
     }
 
     if enabled {
-        return Err(CommandError::EnableNotVerified(
-            "ESC enable",
-        ));
+        return Err(CommandError::EnableNotVerified("ESC enable"));
     }
 
-    with_pins(|pins| {
-        match channel {
-            0 => pins.esc_a.digital_write(PinValue::Low),
-            1 => pins.esc_b.digital_write(PinValue::Low),
-            _ => unreachable!(),
-        }
+    with_pins(|pins| match channel {
+        0 => pins.esc_a.digital_write(PinValue::Low),
+        1 => pins.esc_b.digital_write(PinValue::Low),
+        _ => unreachable!(),
     })
 }
 
@@ -165,20 +140,13 @@ pub fn set_esc_enable(
 // Channel 1 = PWM1 (GPIO13)
 //
 // Active PWM requires the actual ESC protocol.
-pub fn set_pwm(
-    channel: u8,
-    duty_cycle: f32,
-) -> Result<(), CommandError> {
+pub fn set_pwm(channel: u8, duty_cycle: f32) -> Result<(), CommandError> {
     if channel > 1 {
         return Err(CommandError::InvalidChannel(channel));
     }
 
-    if !duty_cycle.is_finite()
-        || !(0.0..=1.0).contains(&duty_cycle)
-    {
-        return Err(CommandError::InvalidDutyCycle(
-            duty_cycle,
-        ));
+    if !duty_cycle.is_finite() || !(0.0..=1.0).contains(&duty_cycle) {
+        return Err(CommandError::InvalidDutyCycle(duty_cycle));
     }
 
     if duty_cycle != 0.0 {
@@ -186,19 +154,15 @@ pub fn set_pwm(
     }
 
     // GPIO LOW is not necessarily an ESC neutral signal.
-    with_pins(|pins| {
-        match channel {
-            0 => pins.pwm0.digital_write(PinValue::Low),
-            1 => pins.pwm1.digital_write(PinValue::Low),
-            _ => unreachable!(),
-        }
+    with_pins(|pins| match channel {
+        0 => pins.pwm0.digital_write(PinValue::Low),
+        1 => pins.pwm1.digital_write(PinValue::Low),
+        _ => unreachable!(),
     })
 }
 
 // Execute a command received from the Flight Computer.
-pub fn execute(
-    command: SslepControlMessage,
-) -> Result<CommandOutcome, CommandError> {
+pub fn execute(command: SslepControlMessage) -> Result<CommandOutcome, CommandError> {
     match command {
         SslepControlMessage::SetPrecharge { enabled } => {
             set_precharge(enabled)?;
@@ -208,10 +172,7 @@ pub fn execute(
             set_mains(enabled)?;
         }
 
-        SslepControlMessage::SetEscEnable {
-            channel,
-            enabled,
-        } => {
+        SslepControlMessage::SetEscEnable { channel, enabled } => {
             set_esc_enable(channel, enabled)?;
         }
 

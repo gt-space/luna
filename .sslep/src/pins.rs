@@ -1,17 +1,11 @@
-
-use std::{
-    collections::HashMap,
-    sync::LazyLock,
-};
+use std::{collections::HashMap, sync::LazyLock};
 
 use common::comm::gpio::RpiGpioController;
 
 // One shared GPIO controller for the Raspberry Pi 5.
-pub static GPIO_CONTROLLER: LazyLock<RpiGpioController> =
-    LazyLock::new(|| {
-        RpiGpioController::open_controller()
-            .expect("Failed to open Raspberry Pi GPIO")
-    });
+pub static GPIO_CONTROLLER: LazyLock<RpiGpioController> = LazyLock::new(|| {
+    RpiGpioController::open_controller().expect("Failed to open Raspberry Pi GPIO")
+});
 
 // Information about a Raspberry Pi GPIO pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36,32 +30,26 @@ fn gpio(pin_num: u8, header_pin: u8) -> GpioInfo {
 // ============================================================
 
 // Precharge enable: BCM23, physical pin 16.
-pub static PRECHARGE_ENABLE: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(23, 16));
+pub static PRECHARGE_ENABLE: LazyLock<GpioInfo> = LazyLock::new(|| gpio(23, 16));
 
 // Mains enable: BCM24, physical pin 18.
-pub static MAINS_ENABLE: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(24, 18));
+pub static MAINS_ENABLE: LazyLock<GpioInfo> = LazyLock::new(|| gpio(24, 18));
 
 // ============================================================
 // ESC CONTROL GPIO
 // ============================================================
 
 // ESC A enable: BCM25, physical pin 22.
-pub static ESC_A_ENABLE: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(25, 22));
+pub static ESC_A_ENABLE: LazyLock<GpioInfo> = LazyLock::new(|| gpio(25, 22));
 
 // ESC B enable: BCM27, physical pin 13.
-pub static ESC_B_ENABLE: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(27, 13));
+pub static ESC_B_ENABLE: LazyLock<GpioInfo> = LazyLock::new(|| gpio(27, 13));
 
 // PWM0: BCM12, physical pin 32.
-pub static PWM0: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(12, 32));
+pub static PWM0: LazyLock<GpioInfo> = LazyLock::new(|| gpio(12, 32));
 
 // PWM1: BCM13, physical pin 33.
-pub static PWM1: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(13, 33));
+pub static PWM1: LazyLock<GpioInfo> = LazyLock::new(|| gpio(13, 33));
 
 // Get the corresponding ESC enable pin.
 // Channel 0 = ESC A.
@@ -93,16 +81,13 @@ pub fn pwm_enable(channel: u8) -> Option<GpioInfo> {
 pub const SPI_BUS_NUMBER: u8 = 0;
 
 // SPI0 MOSI: BCM10, physical pin 19.
-pub static SPI0_MOSI: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(10, 19));
+pub static SPI0_MOSI: LazyLock<GpioInfo> = LazyLock::new(|| gpio(10, 19));
 
 // SPI0 MISO: BCM9, physical pin 21.
-pub static SPI0_MISO: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(9, 21));
+pub static SPI0_MISO: LazyLock<GpioInfo> = LazyLock::new(|| gpio(9, 21));
 
 // SPI0 SCLK: BCM11, physical pin 23.
-pub static SPI0_SCLK: LazyLock<GpioInfo> =
-    LazyLock::new(|| gpio(11, 23));
+pub static SPI0_SCLK: LazyLock<GpioInfo> = LazyLock::new(|| gpio(11, 23));
 
 // ============================================================
 // SPI DEVICES
@@ -136,8 +121,7 @@ pub struct SpiInfo {
 }
 
 // Shared SPI device mapping.
-pub static SPI_INFO: LazyLock<HashMap<SpiDevice, SpiInfo>> =
-    LazyLock::new(get_spi_info);
+pub static SPI_INFO: LazyLock<HashMap<SpiDevice, SpiInfo>> = LazyLock::new(get_spi_info);
 
 // Create the SPI device mapping.
 pub fn get_spi_info() -> HashMap<SpiDevice, SpiInfo> {

@@ -2,6 +2,7 @@ use common::comm::{
     bms,
     flight::DataMessage,
     sam::{ChannelType, SamDataPoint, Unit},
+    sslep::{SslepChannelType, SslepDataPoint},
     CompositeValveState, Measurement, NodeMapping, SensorType, ValveState, VehicleState,
 };
 use mmap_sync::{
@@ -44,6 +45,15 @@ impl<'a> Ingestible for DataMessage<'a> {
 
                 process_bms_data(vehicle_state, **datapoint);
             }
+
+            DataMessage::Sslep(id, datapoints) => {
+                if !id.starts_with("sslep") {
+                    println!("Detected an SSLEP data message without an SSLEP signature.");
+                }
+
+                process_sslep_data(id, vehicle_state, datapoints.to_vec(), mappings);
+            }
+
             DataMessage::FlightHeartbeat | DataMessage::Identity(_) => {}
         }
     }
@@ -80,6 +90,45 @@ pub(crate) fn process_sam_data(
                         continue;
                     }
                     apply_sensor_mapping(state, mapping, data_point.channel_type, data_point.value);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn process_sslep_data(
+    board_id: &str,
+    state: &mut VehicleState,
+    datapoints: Vec<SslepDataPoint>,
+    mappings: &Mappings,
+) {
+    for data_point in datapoints {
+        match data_point {
+            SslepDataPoint::Sensor(data_point) => {
+                let (channel_type, sample_value) = match data_point.channel_type {
+                    SslepChannelType::BoardTemperature => {
+                        (ChannelType::Rtd, data_point.value + 273.15)
+                    }
+
+                    SslepChannelType::Thermocouple => (ChannelType::Tc, data_point.value + 273.15),
+
+                    SslepChannelType::CurrentLoop => (ChannelType::CurrentLoop, data_point.value),
+
+                    SslepChannelType::RailVoltage => (ChannelType::RailVoltage, data_point.value),
+
+                    SslepChannelType::RailCurrent => (ChannelType::RailCurrent, data_point.value),
+                };
+
+                for mapping in mappings {
+                    let corresponds = data_point.channel == mapping.channel
+                        && mapping.sensor_type.channel_types().contains(&channel_type)
+                        && board_id == mapping.board_id;
+
+                    if !corresponds {
+                        continue;
+                    }
+
+                    apply_sensor_mapping(state, mapping, channel_type, sample_value);
                 }
             }
         }

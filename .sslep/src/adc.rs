@@ -1,24 +1,30 @@
-
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-use common::comm::{
-    gpio::PinValue::Low,
-    sslep::{
-        SslepChannelType,
-        SslepDataPoint,
-        SslepSensorDataPoint,
-    },
-    ADCFamily,
-    ADCKind,
-    SSLEPADC,
+use std::{
+    thread::sleep,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-// Match SAM's maximum DRDY wait: 1 ms per attempted reading.
-// Tune this only after verifying first-conversion and Pi scheduling timing.
+use common::comm::{gpio::PinValue::Low, sslep::SslepDataPoint, ADCFamily, ADCKind, SSLEPADC};
+
+use crate::data::generate_data_point;
+
 const ADC_DRDY_TIMEOUT: Duration = Duration::from_micros(1000);
 
 const POWER_ADC_CHANNELS: u8 = 6;
 const CURRENT_LOOP_ADC_CHANNELS: u8 = 3;
+
+// Inverse of front-end gains from Power.SchDoc:
+// AIN0: ISNS-P3V3  -> Gain = 2.2 V/A        => * (1.0 / 2.2)
+// AIN1: VSNS-P3V3  -> Gain = 1/2 V/V        => * 2.0
+// AIN2: ISNS-P5V0  -> Gain = 0.4 V/A        => * (1.0 / 0.4)
+// AIN3: VSNS-P5V0  -> Gain = 6.04/16.04 V/V => * (16.04 / 6.04)
+// AIN4: ISNS-P12V0 -> Gain = 0.4 V/A        => * (1.0 / 0.4)
+// AIN5: VSNS-P12V0 -> Gain = 1/11 V/V       => * 11.0
+const POWER_CHANNEL_SCALES: [f64; POWER_ADC_CHANNELS as usize] =
+    [1.0 / 2.2, 2.0, 1.0 / 0.4, 16.04 / 6.04, 1.0 / 0.4, 11.0];
+
+// Current_Loop.SchDoc uses a 100 ohm shunt (0.4-2.0 V for 4-20 mA),
+// scaled by 2.0 to match SAM Rev4 and flight2's 0.8-4.0 V PT formula.
+const CURRENT_LOOP_SCALE: f64 = 2.0;
 
 // The ADCs must be constructed in this order:
 // 0 = Power ADC
@@ -27,63 +33,82 @@ fn validate_adcs(adcs: &[Box<dyn ADCFamily>]) {
     assert_eq!(adcs.len(), 2, "SSLEP expects two ADCs");
 
     assert!(
-        matches!(
-            adcs[0].kind(),
-            ADCKind::Sslep(SSLEPADC::Power)
-        ),
+        matches!(adcs[0].kind(), ADCKind::Sslep(SSLEPADC::Power)),
         "ADC 0 must be the Power ADC"
     );
 
     assert!(
-        matches!(
-            adcs[1].kind(),
-            ADCKind::Sslep(SSLEPADC::CurrentLoop)
-        ),
+        matches!(adcs[1].kind(), ADCKind::Sslep(SSLEPADC::CurrentLoopPt)),
         "ADC 1 must be the Current Loop ADC"
     );
 }
 
-// Initialize both ADS124S06 ADCs.
+/// Initializes both ADS124S06 ADCs with SAM-aligned register defaults.
 pub fn init_adcs(adcs: &mut [Box<dyn ADCFamily>]) {
     validate_adcs(adcs);
 
     for adc in adcs.iter_mut() {
-        // Initially select AIN0 on each ADC.
-        adc.set_positive_input_channel(0).unwrap();
-        adc.set_negative_input_channel_to_aincom()
-            .unwrap();
+        print!("ADC {:?} regs (before init): [", adc.kind());
+        for reg_value in adc.spi_read_all_regs().unwrap().iter() {
+            print!("{reg_value:x} ");
+        }
+        println!("]");
 
-        // PGA configuration.
+        // mux register
+        adc.set_positive_input_channel(0).unwrap();
+        adc.set_negative_input_channel_to_aincom().unwrap();
+
+        // pga register
+        adc.set_programmable_conversion_delay(14).unwrap();
         adc.set_pga_gain(1).unwrap();
         adc.disable_pga().unwrap();
 
-        // Conversion settings.
+        // datarate register (internal 4.096 MHz clock per ADS124S06 schematic)
         adc.disable_global_chop().unwrap();
-        adc.enable_internal_clock_disable_external()
-            .unwrap();
-        adc.enable_continious_conversion_mode()
-            .unwrap();
+        adc.enable_internal_clock_disable_external().unwrap();
+        adc.enable_continious_conversion_mode().unwrap();
         adc.enable_low_latency_filter().unwrap();
-        adc.set_data_rate(1000.0).unwrap();
+        adc.set_data_rate(4000.0).unwrap();
 
-        // Internal 2.5V reference.
-        adc.set_ref_input_internal_2v5_ref()
-            .unwrap();
-        adc.enable_internal_voltage_reference_on_pwr_down()
-            .unwrap();
+        // ref register (internal 2.5V reference)
+        adc.disable_reference_monitor().unwrap();
+        adc.enable_positive_reference_buffer().unwrap();
+        adc.enable_negative_reference_buffer().unwrap();
+        adc.set_ref_input_internal_2v5_ref().unwrap();
+        adc.enable_internal_voltage_reference_on_pwr_down().unwrap();
 
-        // Disable unused features.
+        // idacmag register
+        adc.disable_pga_output_monitoring().unwrap();
+        adc.open_low_side_pwr_switch().unwrap();
+        adc.set_idac_magnitude(0).unwrap();
+
+        // idacmux register
         adc.disable_idac1().unwrap();
         adc.disable_idac2().unwrap();
+
+        // vbias register
         adc.disable_vbias().unwrap();
+
+        // system monitor register
+        adc.disable_system_monitoring().unwrap();
+        adc.disable_spi_timeout().unwrap();
         adc.disable_crc_byte().unwrap();
         adc.disable_status_byte().unwrap();
 
-        println!("SSLEP ADC {:?} initialized", adc.kind());
+        match adc.kind() {
+            ADCKind::Sslep(SSLEPADC::Power | SSLEPADC::CurrentLoopPt) => {}
+            other => panic!("Unexpected ADC kind for SSLEP: {other:?}"),
+        }
+
+        print!("ADC {:?} regs (after init): [", adc.kind());
+        for reg_value in adc.spi_read_all_regs().unwrap().iter() {
+            print!("{reg_value:x} ");
+        }
+        println!("]");
     }
 }
 
-// Start continuous ADC conversion.
+/// Commands each ADC to start collecting continuous conversions.
 pub fn start_adcs(adcs: &mut [Box<dyn ADCFamily>]) {
     validate_adcs(adcs);
 
@@ -94,149 +119,102 @@ pub fn start_adcs(adcs: &mut [Box<dyn ADCFamily>]) {
     }
 }
 
-// Poll DRDY as in SAM: read immediately on LOW, otherwise give up
-// after 1 ms and skip the channel. The wait is not a fixed 1 ms delay.
-fn wait_for_drdy(adc: &dyn ADCFamily) -> bool {
-    let start = Instant::now();
+/// Stops both ADCs and resets input muxing back to AIN0.
+pub fn reset_adcs(adcs: &mut [Box<dyn ADCFamily>]) {
+    validate_adcs(adcs);
 
-    loop {
-        match adc.check_drdy() {
-            Some(Low) => return true,
-            Some(_) if start.elapsed() >= ADC_DRDY_TIMEOUT => return false,
-            Some(_) => {} // SAM busy-polls until ready or timed out.
-            // Unlike SAM's 700 us fallback, don't read without a DRDY pin:
-            // a read in that situation could be stale or invalid.
-            None => return false,
+    for adc in adcs.iter_mut() {
+        let _ = adc.spi_stop_conversion();
+
+        match adc.kind() {
+            ADCKind::Sslep(SSLEPADC::Power | SSLEPADC::CurrentLoopPt) => {
+                let _ = adc.set_positive_input_channel(0);
+            }
+            other => panic!("Unexpected ADC kind for SSLEP: {other:?}"),
         }
     }
 }
 
-// Read all ADC channels and generate telemetry.
-pub fn poll_adcs(
-    adcs: &mut [Box<dyn ADCFamily>],
-) -> Vec<SslepDataPoint> {
+/// Polls DRDY like SAM: returns `true` when ready to read, `false` on timeout.
+fn wait_for_drdy(adc: &dyn ADCFamily) -> bool {
+    let time = Instant::now();
+
+    loop {
+        if let Some(pin_val) = adc.check_drdy() {
+            if pin_val == Low {
+                return true;
+            } else if time.elapsed() > ADC_DRDY_TIMEOUT {
+                return false;
+            }
+        } else {
+            sleep(Duration::from_micros(700));
+            return true;
+        }
+    }
+}
+
+/// Polls all SSLEP ADC channels using SAM's pipelined muxing loop.
+pub fn poll_adcs(adcs: &mut [Box<dyn ADCFamily>]) -> Vec<SslepDataPoint> {
     validate_adcs(adcs);
 
-    let mut datapoints = Vec::with_capacity(9);
+    let mut datapoints =
+        Vec::with_capacity((POWER_ADC_CHANNELS + CURRENT_LOOP_ADC_CHANNELS) as usize);
 
-    // Like SAM: visit a channel number, then poll each ADC that has
-    // that channel. SSLEP has 6 power channels and 3 current-loop channels.
-    for channel in 0..POWER_ADC_CHANNELS {
-        for (adc_index, adc) in adcs.iter_mut().enumerate() {
-            let channel_count = if adc_index == 0 {
-                POWER_ADC_CHANNELS
-            } else {
-                CURRENT_LOOP_ADC_CHANNELS
-            };
+    for iteration in 0..POWER_ADC_CHANNELS {
+        for adc in adcs.iter_mut() {
+            let reached_max = adc.kind() == ADCKind::Sslep(SSLEPADC::CurrentLoopPt)
+                && iteration >= CURRENT_LOOP_ADC_CHANNELS;
 
-            if channel >= channel_count {
+            if reached_max {
                 continue;
             }
 
-            // Stop conversion before switching channels.
-            if let Err(e) = adc.spi_stop_conversion() {
-                eprintln!(
-                    "ADC {adc_index} stop failed: {e:?}"
-                );
-                continue;
-            }
-
-            // Select the required input channel.
-            if let Err(e) =
-                adc.set_positive_input_channel(channel)
-            {
-                eprintln!(
-                    "ADC {adc_index} AIN{channel} \
-                     selection failed: {e:?}"
-                );
-                continue;
-            }
-
-            // Start a new conversion.
-            if let Err(e) = adc.spi_start_conversion() {
-                eprintln!(
-                    "ADC {adc_index} AIN{channel} \
-                     start failed: {e:?}"
-                );
-                continue;
-            }
-
-            // Wait for the ADC data-ready signal.
             if !wait_for_drdy(adc.as_ref()) {
-                eprintln!(
-                    "ADC {adc_index} AIN{channel} \
-                     data not ready"
-                );
                 continue;
             }
 
-            // Read digital ADC counts.
-            let raw = match adc.read_counts() {
-                Ok(value) => value,
+            let calc_data: f64 = match adc.read_counts() {
+                Ok(raw_data) => match adc.kind() {
+                    ADCKind::Sslep(SSLEPADC::Power) => {
+                        let data = adc.calc_diff_measurement(raw_data)
+                            * POWER_CHANNEL_SCALES[iteration as usize];
+                        let _ =
+                            adc.set_positive_input_channel((iteration + 1) % POWER_ADC_CHANNELS);
+
+                        data
+                    }
+
+                    ADCKind::Sslep(SSLEPADC::CurrentLoopPt) => {
+                        let data = adc.calc_diff_measurement(raw_data) * CURRENT_LOOP_SCALE;
+                        let _ = adc.set_positive_input_channel(
+                            (iteration + 1) % CURRENT_LOOP_ADC_CHANNELS,
+                        );
+
+                        data
+                    }
+
+                    other => panic!("Unexpected ADC kind for SSLEP: {other:?}"),
+                },
+
                 Err(e) => {
                     eprintln!(
-                        "ADC {adc_index} AIN{channel} \
-                         read failed: {e:?}"
+                        "Error reading from {:?} iteration {}: {e:?}",
+                        adc.kind(),
+                        iteration
                     );
-                    continue;
+                    f64::NAN
                 }
             };
-
-            // Convert counts to ADC input voltage.
-            let voltage = adc.calc_diff_measurement(raw);
-
-            if !voltage.is_finite() {
-                eprintln!(
-                    "ADC {adc_index} AIN{channel}: \
-                     invalid voltage"
-                );
-                continue;
-            }
 
             let timestamp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs_f64();
 
-            // Ensure both ADCs have unique telemetry IDs.
-            let telemetry_channel = if adc_index == 0 {
-                channel as u32
-            } else {
-                6 + channel as u32
-            };
-
-            datapoints.push(
-                SslepDataPoint::Sensor(
-                    SslepSensorDataPoint {
-                        value: voltage,
-                        timestamp,
-                        channel: telemetry_channel,
-                        channel_type:
-                            SslepChannelType::AdcVoltage,
-                    }
-                )
-            );
+            let datapoint = generate_data_point(calc_data, timestamp, iteration, adc.kind());
+            datapoints.push(datapoint);
         }
     }
 
     datapoints
-}
-
-// Stop both ADCs during shutdown or abort.
-pub fn reset_adcs(adcs: &mut [Box<dyn ADCFamily>]) {
-    validate_adcs(adcs);
-
-    for (index, adc) in adcs.iter_mut().enumerate() {
-        if let Err(e) = adc.spi_stop_conversion() {
-            eprintln!(
-                "ADC {index} failed to stop: {e:?}"
-            );
-        }
-
-        if let Err(e) = adc.set_positive_input_channel(0) {
-            eprintln!(
-                "ADC {index} failed to reset AIN0: {e:?}"
-            );
-        }
-    }
 }

@@ -1,48 +1,37 @@
-
 use std::{
     io::ErrorKind,
     net::{SocketAddr, UdpSocket},
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use common::comm::{
     gpio::{GpioPin, PinMode},
-    sslep::SslepControlMessage,
-    ADCFamily,
-    ADCKind,
-    SSLEPADC,
+    sslep::{SslepChannelType, SslepControlMessage, SslepDataPoint, SslepSensorDataPoint},
+    ADCFamily, ADCKind, SSLEPADC,
 };
 
 // Verify this is the crate with the correct
 // 24-bit ADS124S06 implementation.
 use ads124s06::ADC;
+use linux_embedded_hal::I2cdev;
 
 use crate::{
-    adc::{
-        init_adcs,
-        poll_adcs,
-        reset_adcs,
-        start_adcs,
-    },
-    command::{
-        execute,
-        init_gpio,
-        safe_shutdown,
-        CommandOutcome,
-    },
-    communication::{
-        check_heartbeat,
-        establish_flight_computer_connection,
-        send_data,
-    },
-    pins::{
-        GPIO_CONTROLLER,
-        SPI_INFO,
-        SpiDevice,
-    },
-
+    adc::{init_adcs, poll_adcs, reset_adcs, start_adcs},
+    command::{execute, init_gpio, safe_shutdown, CommandOutcome},
+    communication::{check_heartbeat, establish_flight_computer_connection, send_data},
+    pins::{SpiDevice, GPIO_CONTROLLER, SPI_INFO},
     tmp112::Tmp112,
 };
+
+// Linux I2C bus for TMP112 board temperature sensors.
+const I2C_BUS_PATH: &str = "/dev/i2c-1";
+
+// TMP112 I2C addresses (U8–U11), set by ADD0 pin wiring:
+// U8: ADD0=GND  → 0x48
+// U9: ADD0=V+   → 0x49
+// U10: ADD0=SDA → 0x4A
+// U11: ADD0=SCL → 0x4B
+const TMP112_ADDRESSES: [u8; 4] = [0x48, 0x49, 0x4A, 0x4B];
 
 // Four possible SSLEP states.
 pub enum State {
@@ -61,11 +50,15 @@ pub struct AbortInfo {
 
 pub struct ConnectData {
     pub adcs: Vec<Box<dyn ADCFamily>>,
+    pub i2c: I2cdev,
+    pub tmp112s: Vec<Tmp112>,
     pub abort_info: AbortInfo,
 }
 
 pub struct MainLoopData {
     adcs: Vec<Box<dyn ADCFamily>>,
+    i2c: I2cdev,
+    tmp112s: Vec<Tmp112>,
     my_data_socket: UdpSocket,
     my_command_socket: UdpSocket,
     fc_address: SocketAddr,
@@ -96,23 +89,17 @@ impl State {
 // Initialize SSLEP hardware.
 fn init() -> State {
     // Request inactive GPIO outputs.
-    init_gpio().expect(
-        "SSLEP GPIO initialization failed"
-    );
+    init_gpio().expect("SSLEP GPIO initialization failed");
 
-    let mut adcs: Vec<Box<dyn ADCFamily>> =
-        Vec::with_capacity(2);
+    let mut adcs: Vec<Box<dyn ADCFamily>> = Vec::with_capacity(2);
 
     // SSLEP contains two ADS124S06 ADC chips.
     // Keep this order consistent with adc.rs.
     let devices = [
-        (
-            SpiDevice::PowerAdc,
-            ADCKind::Sslep(SSLEPADC::Power),
-        ),
+        (SpiDevice::PowerAdc, ADCKind::Sslep(SSLEPADC::Power)),
         (
             SpiDevice::CurrentLoopAdc,
-            ADCKind::Sslep(SSLEPADC::CurrentLoop),
+            ADCKind::Sslep(SSLEPADC::CurrentLoopPt),
         ),
     ];
 
@@ -121,32 +108,21 @@ fn init() -> State {
             .get(&device)
             .expect("Missing ADC SPI configuration");
 
-        let bus = info
-            .spi_device
-            .expect("Missing SPI device path");
+        let bus = info.spi_device.expect("Missing SPI device path");
 
-        let drdy = info
-            .drdy
-            .expect("Missing ADC DRDY pin mapping");
+        let drdy = info.drdy.expect("Missing ADC DRDY pin mapping");
 
         // Create Raspberry Pi DRDY GPIO input.
-        let mut drdy_pin =
-            GPIO_CONTROLLER.get_pin(drdy.pin_num);
+        let mut drdy_pin = GPIO_CONTROLLER.get_pin(drdy.pin_num);
 
         drdy_pin.mode(PinMode::Input);
 
-        let boxed_drdy: Box<dyn GpioPin> =
-            Box::new(drdy_pin);
+        let boxed_drdy: Box<dyn GpioPin> = Box::new(drdy_pin);
 
         // Create an ADC using the existing driver.
         // Linux SPI manages CE0/CE1 chip selects.
-        let adc = ADC::new_with_gpio_pins(
-            bus,
-            Some(boxed_drdy),
-            None,
-            kind,
-        )
-        .expect("Failed to construct SSLEP ADC");
+        let adc = ADC::new_with_gpio_pins(bus, Some(boxed_drdy), None, kind)
+            .expect("Failed to construct SSLEP ADC");
 
         adcs.push(Box::new(adc));
     }
@@ -154,8 +130,19 @@ fn init() -> State {
     // Configure ADC registers.
     init_adcs(&mut adcs);
 
+    // Open the I2C bus for TMP112 board temperature sensors.
+    let i2c = I2cdev::new(I2C_BUS_PATH).expect("Failed to open I2C bus for TMP112 sensors");
+
+    // Construct one Tmp112 handle per sensor (U8–U11).
+    let tmp112s: Vec<Tmp112> = TMP112_ADDRESSES
+        .iter()
+        .map(|&addr| Tmp112::new(addr).expect("Invalid TMP112 I2C address"))
+        .collect();
+
     State::Connect(ConnectData {
         adcs,
+        i2c,
+        tmp112s,
         abort_info: AbortInfo {
             received_abort: false,
             last_heard_from_fc: Instant::now(),
@@ -167,15 +154,8 @@ fn init() -> State {
 // Establish connection with the Flight Computer.
 fn connect(mut data: ConnectData) -> State {
     // communication.rs must match this signature.
-    let (
-        data_socket,
-        command_socket,
-        fc_address,
-        hostname,
-        abort_info,
-    ) = establish_flight_computer_connection(
-        &mut data
-    );
+    let (data_socket, command_socket, fc_address, hostname, abort_info) =
+        establish_flight_computer_connection(&mut data);
 
     data_socket
         .set_nonblocking(true)
@@ -190,6 +170,8 @@ fn connect(mut data: ConnectData) -> State {
 
     State::MainLoop(MainLoopData {
         adcs: data.adcs,
+        i2c: data.i2c,
+        tmp112s: data.tmp112s,
         my_data_socket: data_socket,
         my_command_socket: command_socket,
         fc_address,
@@ -200,54 +182,39 @@ fn connect(mut data: ConnectData) -> State {
 
 // Receive and execute up to 10 commands.
 // Returns true if SSLEP must abort.
-fn process_commands(
-    command_socket: &UdpSocket,
-    fc_address: &SocketAddr,
-) -> bool {
+fn process_commands(command_socket: &UdpSocket, fc_address: &SocketAddr) -> bool {
     let mut buffer = [0u8; 1024];
 
     for _ in 0..10 {
-        let (size, sender) =
-            match command_socket.recv_from(&mut buffer) {
-                Ok(packet) => packet,
+        let (size, sender) = match command_socket.recv_from(&mut buffer) {
+            Ok(packet) => packet,
 
-                Err(err)
-                    if err.kind() == ErrorKind::WouldBlock =>
-                {
-                    break;
-                }
+            Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                break;
+            }
 
-                Err(err) => {
-                    eprintln!(
-                        "SSLEP command socket error: {err}"
-                    );
-                    return true;
-                }
-            };
+            Err(err) => {
+                eprintln!("SSLEP command socket error: {err}");
+                return true;
+            }
+        };
 
         // Preliminary sender check only.
         // IP matching is not authentication.
         if sender.ip() != fc_address.ip() {
-            eprintln!(
-                "Unexpected SSLEP command sender: {sender}"
-            );
+            eprintln!("Unexpected SSLEP command sender: {sender}");
             continue;
         }
 
         // Deserialize the received command.
-        let command =
-            match postcard::from_bytes::<SslepControlMessage>(
-                &buffer[..size]
-            ) {
-                Ok(command) => command,
+        let command = match postcard::from_bytes::<SslepControlMessage>(&buffer[..size]) {
+            Ok(command) => command,
 
-                Err(err) => {
-                    eprintln!(
-                        "Invalid SSLEP command: {err}"
-                    );
-                    continue;
-                }
-            };
+            Err(err) => {
+                eprintln!("Invalid SSLEP command: {err}");
+                continue;
+            }
+        };
 
         // Execute the command directly.
         match execute(command) {
@@ -258,9 +225,7 @@ fn process_commands(
             }
 
             Err(err) => {
-                eprintln!(
-                    "SSLEP command failed: {err:?}"
-                );
+                eprintln!("SSLEP command failed: {err:?}");
                 return true;
             }
         }
@@ -269,16 +234,47 @@ fn process_commands(
     false
 }
 
+// Read all four TMP112 board temperature sensors over I2C.
+// Returns one SslepDataPoint per sensor that responds.
+fn poll_tmp112s(i2c: &mut I2cdev, tmp112s: &[Tmp112]) -> Vec<SslepDataPoint> {
+    let mut datapoints = Vec::with_capacity(tmp112s.len());
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+
+    for (index, sensor) in tmp112s.iter().enumerate() {
+        match sensor.read_temperature_celsius(i2c) {
+            Ok(celsius) => {
+                datapoints.push(SslepDataPoint::Sensor(SslepSensorDataPoint {
+                    // 1-indexed channel number, matching ADC convention.
+                    channel: (index + 1) as u32,
+                    channel_type: SslepChannelType::BoardTemperature,
+                    // Convert Celsius → Kelvin for flight2 ingestion.
+                    value: f64::from(celsius) + 273.15,
+                    timestamp,
+                }));
+            }
+
+            Err(err) => {
+                eprintln!("TMP112 at 0x{:02X} read failed: {err:?}", sensor.address());
+            }
+        }
+    }
+
+    datapoints
+}
+
 // Main operation loop.
 fn main_loop(mut data: MainLoopData) -> State {
     // Check whether the Flight Computer is alive.
     // The heartbeat function must validate its sender.
-    let (updated_time, should_abort) =
-        check_heartbeat(
-            &data.my_data_socket,
-            &data.my_command_socket,
-            data.last_heard_from_fc,
-        );
+    let (updated_time, should_abort) = check_heartbeat(
+        &data.my_data_socket,
+        &data.my_command_socket,
+        data.last_heard_from_fc,
+    );
 
     data.last_heard_from_fc = updated_time;
 
@@ -288,17 +284,18 @@ fn main_loop(mut data: MainLoopData) -> State {
     }
 
     // Process commands received from FC.
-    if process_commands(
-        &data.my_command_socket,
-        &data.fc_address,
-    ) {
+    if process_commands(&data.my_command_socket, &data.fc_address) {
         return enter_abort(data);
     }
 
     // Read Power ADC and Current Loop ADC.
-    let datapoints = poll_adcs(&mut data.adcs);
+    let mut datapoints = poll_adcs(&mut data.adcs);
 
-    // Send measurements to Flight Computer.
+    // Read board temperature sensors and append to datapoints.
+    let tmp_readings = poll_tmp112s(&mut data.i2c, &data.tmp112s);
+    datapoints.extend(tmp_readings);
+
+    // Send all measurements to Flight Computer.
     send_data(
         &data.my_data_socket,
         &data.fc_address,
@@ -306,7 +303,6 @@ fn main_loop(mut data: MainLoopData) -> State {
         datapoints,
     );
 
-    // TODO: Add TMP112 board temperature data.
     // TODO: Add MAX6675 thermocouple data.
 
     State::MainLoop(data)
@@ -316,9 +312,7 @@ fn main_loop(mut data: MainLoopData) -> State {
 fn enter_abort(mut data: MainLoopData) -> State {
     // Request the assumed inactive GPIO levels.
     if let Err(err) = safe_shutdown() {
-        eprintln!(
-            "CRITICAL: SSLEP shutdown failed: {err:?}"
-        );
+        eprintln!("CRITICAL: SSLEP shutdown failed: {err:?}");
     }
 
     // Stop ADC conversions.
@@ -328,8 +322,7 @@ fn enter_abort(mut data: MainLoopData) -> State {
         adcs: data.adcs,
         abort_info: AbortInfo {
             received_abort: true,
-            last_heard_from_fc:
-                data.last_heard_from_fc,
+            last_heard_from_fc: data.last_heard_from_fc,
             time_aborted: Some(Instant::now()),
         },
     })

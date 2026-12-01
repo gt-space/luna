@@ -639,7 +639,7 @@ pub struct AbortStageConfig {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SSLEPADC {
     Power, 
-    CurrentLoop,
+    CurrentLoopPt,
 }
 
 /// ADC that is used for the flight computer
