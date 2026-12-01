@@ -5,7 +5,7 @@ use std::{
 };
 
 use common::comm::{
-    gpio::{GpioPin, PinMode},
+    gpio::{GpioPin, PinMode, RpiPin},
     sslep::{SslepChannelType, SslepControlMessage, SslepDataPoint, SslepSensorDataPoint},
     ADCFamily, ADCKind, SSLEPADC,
 };
@@ -19,13 +19,16 @@ use crate::{
     adc::{init_adcs, poll_adcs, reset_adcs, start_adcs},
     command::{execute, init_gpio, safe_shutdown, CommandOutcome},
     communication::{check_heartbeat, establish_flight_computer_connection, send_data},
+    max6675::{Error as Max6675Error, Max6675},
     pins::{SpiDevice, GPIO_CONTROLLER, SPI_INFO},
     tmp112::Tmp112,
-    max6675::{Error as Max6675Error, Max6675},
 };
 
 // Linux I2C bus for TMP112 board temperature sensors.
 const I2C_BUS_PATH: &str = "/dev/i2c-1";
+
+// Default SPI device node on SPI0 for MAX6675 thermocouples using manual GPIO CS pins.
+const DEFAULT_TC_SPI_DEV: &str = "/dev/spidev0.0";
 
 // TMP112 I2C addresses (U8–U11), set by ADD0 pin wiring:
 // U8: ADD0=GND  → 0x48
@@ -34,9 +37,7 @@ const I2C_BUS_PATH: &str = "/dev/i2c-1";
 // U11: ADD0=SCL → 0x4B
 const TMP112_ADDRESSES: [u8; 4] = [0x48, 0x49, 0x4A, 0x4B];
 
-type ThermocoupleSpi = ();
-type ThermocoupleCs = ();
-type ThermocoupleSensor = Max6675<ThermocoupleSpi, ThermocoupleCs>;
+type ThermocoupleSensor = Max6675<RpiPin<'static>>;
 
 // Four possible SSLEP states.
 pub enum State {
@@ -146,7 +147,28 @@ fn init() -> State {
         .map(|&addr| Tmp112::new(addr).expect("Invalid TMP112 I2C address"))
         .collect();
 
-    let thermocouples: Vec<ThermocoupleSensor> = Vec::new();
+    // Construct MAX6675 thermocouple handles for Thermocouple0–Thermocouple2.
+    let tc_devices = [
+        SpiDevice::Thermocouple0,
+        SpiDevice::Thermocouple1,
+        SpiDevice::Thermocouple2,
+    ];
+
+    let mut thermocouples: Vec<ThermocoupleSensor> = Vec::with_capacity(tc_devices.len());
+
+    for device in tc_devices {
+        let info = SPI_INFO
+            .get(&device)
+            .expect("Missing thermocouple SPI configuration");
+
+        let cs_pin = GPIO_CONTROLLER.get_pin(info.cs.pin_num);
+        let spi_path = info.spi_device.unwrap_or(DEFAULT_TC_SPI_DEV);
+
+        let tc = Max6675::open(spi_path, cs_pin)
+            .unwrap_or_else(|err| panic!("Failed to open MAX6675 on {spi_path}: {err}"));
+
+        thermocouples.push(tc);
+    }
 
     State::Connect(ConnectData {
         adcs,
@@ -245,37 +267,6 @@ fn process_commands(command_socket: &UdpSocket, fc_address: &SocketAddr) -> bool
     false
 }
 
-fn poll_thermocouples(thermocouples: &mut [ThermocoupleSensor]) -> Vec<SslepDataPoint> {
-    let mut datapoints = Vec::with_capacity(thermocouples.len());
-
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64();
-
-    for (index, tc) in thermocouples.iter_mut().enumerate() {
-        match tc.get_temperature() {
-            Ok(celsius) => {
-                datapoints.push(SslepDataPoint::Sensor(SslepSensorDataPoint {
-                    channel: (index + 1) as u32,
-                    channel_type: SslepChannelType::Tc,
-                    // Convert Celsius → Kelvin for flight ingestion.
-                    value: f64::from(celsius) + 273.15,
-                    timestamp,
-                }));
-            }
-            Err(Max6675Error::ThermocoupleDisconnected) => {
-                eprintln!("MAX6675 channel {} thermocouple disconnected (open circuit)", index + 1);
-            }
-            Err(Max6675Error::BusError) => {
-                eprintln!("MAX6675 channel {} SPI/bus error", index + 1);
-            }
-        }
-    }
-
-    datapoints
-}
-
 // Read all four TMP112 board temperature sensors over I2C.
 // Returns one SslepDataPoint per sensor that responds.
 fn poll_tmp112s(i2c: &mut I2cdev, tmp112s: &[Tmp112]) -> Vec<SslepDataPoint> {
@@ -301,6 +292,42 @@ fn poll_tmp112s(i2c: &mut I2cdev, tmp112s: &[Tmp112]) -> Vec<SslepDataPoint> {
 
             Err(err) => {
                 eprintln!("TMP112 at 0x{:02X} read failed: {err:?}", sensor.address());
+            }
+        }
+    }
+
+    datapoints
+}
+
+// Read all MAX6675 thermocouple sensors over SPI.
+// Returns one SslepDataPoint per sensor that responds.
+fn poll_thermocouples(thermocouples: &mut [ThermocoupleSensor]) -> Vec<SslepDataPoint> {
+    let mut datapoints = Vec::with_capacity(thermocouples.len());
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+
+    for (index, tc) in thermocouples.iter_mut().enumerate() {
+        match tc.get_temperature() {
+            Ok(celsius) => {
+                datapoints.push(SslepDataPoint::Sensor(SslepSensorDataPoint {
+                    channel: (index + 1) as u32,
+                    channel_type: SslepChannelType::Tc,
+                    // Convert Celsius → Kelvin for flight ingestion.
+                    value: f64::from(celsius) + 273.15,
+                    timestamp,
+                }));
+            }
+            Err(Max6675Error::ThermocoupleDisconnected) => {
+                eprintln!(
+                    "MAX6675 channel {} thermocouple disconnected",
+                    index + 1
+                );
+            }
+            Err(Max6675Error::BusError) => {
+                eprintln!("MAX6675 channel {} SPI/bus error", index + 1);
             }
         }
     }
@@ -337,6 +364,7 @@ fn main_loop(mut data: MainLoopData) -> State {
     let tmp_readings = poll_tmp112s(&mut data.i2c, &data.tmp112s);
     datapoints.extend(tmp_readings);
 
+    // Read thermocouple sensors and append to datapoints.
     let tc_readings = poll_thermocouples(&mut data.thermocouples);
     datapoints.extend(tc_readings);
 
@@ -347,8 +375,6 @@ fn main_loop(mut data: MainLoopData) -> State {
         data.hostname.clone(),
         datapoints,
     );
-
-    // TODO: Add MAX6675 thermocouple data.
 
     State::MainLoop(data)
 }

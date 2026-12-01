@@ -1,155 +1,80 @@
-//! A driver for MAX6675 using the embedded_hal SPI traits
+//! Driver for the MAX6675 cold-junction-compensated K-type thermocouple-to-digital
+//! converter using Linux `spidev` and a dedicated GPIO chip-select (`CS`) pin.
 
-#![cfg_attr(not(test), no_std)]
+use std::io;
 
-pub mod max6675 {
-    use embedded_hal::blocking::spi::Transfer;
-    use embedded_hal::digital::v2::OutputPin;
+use common::comm::gpio::{GpioPin, PinMode, PinValue};
+use spidev::{Spidev, SpidevOptions, SpidevTransfer, SpiModeFlags};
 
-    pub struct Max6675<SPI, CS> {
-        pub spi: SPI,
-        pub cs: CS,
+pub struct Max6675<CS> {
+    pub spi: Spidev,
+    pub cs: CS,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    BusError,
+    ThermocoupleDisconnected,
+}
+
+struct Reading {
+    temp: u16,
+    is_open: bool,
+    device_id: u8,
+}
+
+impl<CS: GpioPin> Max6675<CS> {
+    /// Opens `dev_path` (for example `"/dev/spidev0.0"`), configures SPI transfer settings,
+    /// and sets `cs` as an output driven high (inactive).
+    pub fn open(dev_path: &str, mut cs: CS) -> io::Result<Self> {
+        let mut spi = Spidev::open(dev_path)?;
+        let options = SpidevOptions::new()
+            .bits_per_word(8)
+            // Verify SPI mode (Mode 0 vs. Mode 1) against your MAX6675 hardware wiring.
+            .spi_mode(SpiModeFlags::SPI_MODE_0)
+            .max_speed_hz(1_000_000)
+            .build();
+        spi.configure(&options)?;
+
+        cs.mode(PinMode::Output);
+        cs.digital_write(PinValue::High);
+
+        Ok(Self { spi, cs })
     }
 
-    #[derive(Debug, PartialEq)]
-    /// MAX6675-specific errors
-    pub enum Error {
-        BusError,
-        ThermocoupleDisconnected,
-    }
+    /// Reads the current temperature in degrees Celsius.
+    pub fn get_temperature(&mut self) -> Result<f32, Error> {
+        let reading = self.read_spi()?;
 
-    /// Holds a "raw" reading - temperature as well as some diagnostic bits.
-    struct Reading {
-        temp: u16,
-        is_open: bool,
-        device_id: u8,
-    }
-
-    impl<SPI, CS, E> Max6675<SPI, CS>
-    where
-        SPI: Transfer<u8, Error = E>,
-        CS: OutputPin,
-    {
-        pub fn new(spi: SPI, cs: CS) -> Self {
-            Max6675 { spi, cs }
-        }
-
-        /// Return the temperature in degrees celcius
-        pub fn get_temperature(&mut self) -> Result<f32, Error> {
-            let reading = self.read_spi();
-            match reading {
-                Ok(reading) => {
-                    if reading.is_open {
-                        Err(Error::ThermocoupleDisconnected)
-                    } else if reading.device_id != 0_u8 {
-                        Err(Error::BusError)
-                    } else {
-                        Ok(reading.temp as f32 * 0.25)
-                    }
-                }
-                Err(_) => Err(Error::BusError),
-            }
-        }
-
-        /// Read a raw value from the MAX6675 over SPI
-        fn read_spi(&mut self) -> Result<Reading, E> {
-            let _ = self.cs.set_low();
-
-            let mut buffer = [0u8; 2];
-
-            self.spi.transfer(&mut buffer)?;
-
-            let _ = self.cs.set_high();
-            let raw_reading: u16 = (buffer[0] as u16) << 8 | buffer[1] as u16;
-
-            Ok(Reading {
-                temp: raw_reading >> 3,
-                is_open: ((raw_reading & 0b00000000_00000100) >> 2) == 1,
-                device_id: ((raw_reading & 0b00000000_00000010) >> 1) as u8,
-            })
+        if reading.is_open {
+            Err(Error::ThermocoupleDisconnected)
+        } else if reading.device_id != 0 {
+            Err(Error::BusError)
+        } else {
+            Ok(reading.temp as f32 * 0.25)
         }
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
+    fn read_spi(&mut self) -> Result<Reading, Error> {
+        self.cs.digital_write(PinValue::Low);
 
-        struct FakeSPI {
-            raw_data: [u8; 2],
-        }
+        let tx = [0u8; 2];
+        let mut rx = [0u8; 2];
+        let transfer_res = {
+            let mut transfer = SpidevTransfer::read_write(&tx, &mut rx);
+            self.spi.transfer(&mut transfer)
+        };
 
-        struct FakeCS;
+        self.cs.digital_write(PinValue::High);
 
-        impl Transfer<u8> for FakeSPI {
-            type Error = ();
+        transfer_res.map_err(|_| Error::BusError)?;
 
-            fn transfer<'w>(&mut self, data: &'w mut [u8]) -> Result<&'w [u8], Self::Error> {
-                for (i, w) in data.iter_mut().enumerate() {
-                    *w = self.raw_data[i];
-                }
-                Ok(data)
-            }
-        }
+        let raw_reading: u16 = u16::from_be_bytes(rx);
 
-        impl OutputPin for FakeCS {
-            type Error = ();
-            fn set_low(&mut self) -> Result<(), <Self as OutputPin>::Error> {
-                Ok(())
-            }
-            fn set_high(&mut self) -> Result<(), <Self as OutputPin>::Error> {
-                Ok(())
-            }
-        }
-
-        #[test]
-        fn parse_temp() {
-            assert_eq!(
-                Max6675::new(
-                    FakeSPI {
-                        raw_data: [0b0111_1111, 0b1111_1000]
-                    },
-                    FakeCS
-                )
-                .get_temperature()
-                .unwrap(),
-                1023.75
-            );
-
-            assert_eq!(
-                Max6675::new(
-                    FakeSPI {
-                        raw_data: [0b0000_0000, 0b0000_0000]
-                    },
-                    FakeCS
-                )
-                .get_temperature()
-                .unwrap(),
-                0.0
-            );
-
-            assert_eq!(
-                Max6675::new(
-                    FakeSPI {
-                        raw_data: [0b0000_0000, 0b0000_0100]
-                    },
-                    FakeCS
-                )
-                .get_temperature()
-                .unwrap_err(),
-                Error::ThermocoupleDisconnected
-            );
-
-            assert_eq!(
-                Max6675::new(
-                    FakeSPI {
-                        raw_data: [0b0000_0000, 0b0000_0010]
-                    },
-                    FakeCS
-                )
-                .get_temperature()
-                .unwrap_err(),
-                Error::BusError
-            );
-        }
+        Ok(Reading {
+            temp: raw_reading >> 3,
+            is_open: ((raw_reading & 0b0000_0000_0000_0100) >> 2) == 1,
+            device_id: ((raw_reading & 0b0000_0000_0000_0010) >> 1) as u8,
+        })
     }
 }
