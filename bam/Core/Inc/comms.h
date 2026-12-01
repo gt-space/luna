@@ -18,7 +18,7 @@ typedef enum {
 	LAUNCH 			= 0x79,
 } COMMS_OPCODE_T;
 
-// 192 bytes
+// 204 bytes
 typedef struct __attribute__((packed)) {
 		float32_t quaternion[4]; // attitude of vehicle
 		float32_t llaPos[3]; // position of vehicle in long, lat, and altitude frame
@@ -51,6 +51,7 @@ typedef struct __attribute__((packed)) {
 		uint8_t mainTimerEnable;   // When high, timer will be used over altimeter for main
 		uint8_t rbf_enabled;	 // When high, RBF is installed and vice versa
 		uint8_t padding[3];      // Random shit to keep this struct divisble by 4
+		float32_t gpsData[3]; // Raw GPS position measurement (LLA)
 } reco_message_t;
 
 typedef struct {
@@ -67,7 +68,7 @@ typedef struct __attribute__((packed)) {
 	uint8_t opcode;
 	uint8_t padding1[3];
 	state_vector_t state_vector;
-	uint8_t padding2[100];
+	uint8_t padding2[112];
 } state_vector_message_t;
 
 typedef struct __attribute__((packed)) {
@@ -77,7 +78,7 @@ typedef struct __attribute__((packed)) {
 	float32_t nu_gu_mat[9];
 	float32_t nu_av_mat[9];
 	float32_t nu_au_mat[9];
-	uint8_t padding2[44];
+	uint8_t padding2[56];
 } process_noise_t;
 
 typedef struct __attribute__((packed)) {
@@ -85,7 +86,7 @@ typedef struct __attribute__((packed)) {
 	uint8_t padding1[3];
 	float32_t gpsNoiseMatrix[9];
 	float32_t barometer_noise;
-	uint8_t padding2[148];
+	uint8_t padding2[160];
 } measurement_noise_t;
 
 typedef struct __attribute__((packed)) {
@@ -98,7 +99,7 @@ typedef struct __attribute__((packed)) {
 	float32_t abias_unc0[3];
 	float32_t gsf_unc0[3];
 	float32_t asf_unc0[3];
-	uint8_t padding2[104];
+	uint8_t padding2[116];
 } initial_covariance_t;
 
 typedef struct __attribute__((packed)) {
@@ -108,7 +109,7 @@ typedef struct __attribute__((packed)) {
 	float32_t mainTimer;
 	uint8_t   drougeTimerEnable;
 	uint8_t   mainTimerEnable;
-	uint8_t padding2[178];
+	uint8_t padding2[190];
 } timer_values_t;
 
 typedef struct __attribute__((packed)) {
@@ -121,7 +122,7 @@ typedef struct __attribute__((packed)) {
 	float32_t ground_baro_fmf_parameter;
 	float32_t flight_gps_fmf_parameter;
 	float32_t ground_gps_fmf_parameter;
-	uint8_t padding2[160];
+	uint8_t padding2[172];
 } altimeter_offsets_t;
 
 
@@ -132,14 +133,16 @@ typedef struct __attribute__((packed)) {
 	float32_t gpsVel[3];
 	float32_t gpsLLA[3];
 	bool valid;
-	uint8_t padding2[163];
+	uint8_t padding2[175];
 } fc_message_t;
 
-
-/*
-_Static_assert(sizeof(state_vector_message_t) == 180, "Bad packet size");
-_Static_assert(sizeof(process_noise_t) == 180, "Bad packet size");
-_Static_assert(sizeof(timer_values_t) == 180, "Bad packet size");
-*/
+_Static_assert(sizeof(reco_message_t) == 204U, "Unexpected reco message size");
+_Static_assert(sizeof(state_vector_message_t) == sizeof(reco_message_t), "State vector packet size mismatch");
+_Static_assert(sizeof(process_noise_t) == sizeof(reco_message_t), "Process noise packet size mismatch");
+_Static_assert(sizeof(measurement_noise_t) == sizeof(reco_message_t), "Measurement packet size mismatch");
+_Static_assert(sizeof(initial_covariance_t) == sizeof(reco_message_t), "Covariance packet size mismatch");
+_Static_assert(sizeof(timer_values_t) == sizeof(reco_message_t), "Timer packet size mismatch");
+_Static_assert(sizeof(altimeter_offsets_t) == sizeof(reco_message_t), "Altimeter packet size mismatch");
+_Static_assert(sizeof(fc_message_t) == sizeof(reco_message_t), "FC packet size mismatch");
 
 #endif

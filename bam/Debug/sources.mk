@@ -39,4 +39,8 @@ Drivers/CMSIS_DSP/Source/QuaternionMathFunctions \
 Drivers/CMSIS_DSP/Source/StatisticsFunctions \
 Drivers/CMSIS_DSP/Source/SupportFunctions \
 Drivers/STM32H5xx_HAL_Driver/Src \
+FATFS/App \
+FATFS/Target \
+Middlewares/Third_Party/FatFs/src \
+Middlewares/Third_Party/FatFs/src/option \
 

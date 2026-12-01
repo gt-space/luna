@@ -128,9 +128,9 @@ opn_err(int m, const char *s, olist *a)
 	}
 
 #ifdef KR_headers
-integer f_open(a) olist *a;
+integer clapack_f_open(a) olist *a;
 #else
-integer f_open(olist *a)
+integer clapack_f_open(olist *a)
 #endif
 {	unit *b;
 	integer rv;
@@ -294,7 +294,7 @@ fk_open(int seq, int fmt, ftnint n)
 	a.ofm = (char*)(fmt==FMT?"f":"u");
 	a.orl = seq==DIR?1:0;
 	a.oblnk=NULL;
-	return(f_open(&a));
+	return(clapack_f_open(&a));
 }
 #ifdef __cplusplus
 }

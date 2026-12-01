@@ -29,6 +29,7 @@
 
 #include "stdio.h"
 #include "stdbool.h"
+#include "string.h"
 
 #include "math.h"
 #include "arm_math.h"
@@ -45,6 +46,7 @@
 #include "stdatomic.h"
 
 #include "fault_logic.h"
+#include "fatfs.h"
 
 #ifdef PERF_ANALYSIS
 #include "performance.h"
@@ -320,6 +322,58 @@ int main(void)
   MX_TIM14_Init();
   MX_TIM13_Init();
   /* USER CODE BEGIN 2 */
+
+  /* One-shot FAT32 CSV write test. SPI6 and GPIO are initialized above. */
+  MX_FATFS_Init();
+  if (retUSER != 0U)
+  {
+    Error_Handler();
+  }
+
+  FRESULT csvResult = f_mount(&USERFatFS, USERPath, 1U);
+  if ((csvResult != FR_OK) || (USERFatFS.fs_type != FS_FAT32))
+  {
+    Error_Handler();
+  }
+
+  /* CREATE_NEW preserves an existing file; remove/rename it before rebooting
+     if you want this test to create it again. */
+  csvResult = f_open(&USERFile, "0:/BAMTEST.CSV", FA_WRITE | FA_CREATE_ALWAYS);
+  if (csvResult != FR_OK && csvResult != FR_EXIST)
+  {
+    Error_Handler();
+  }
+
+  static const char csvHeader[] = "Timestep,Bread Count\r\n";
+  static const char csvRow1[] = "1,100\r\n";
+  static const char csvRow2[] = "2,256\r\n";
+  UINT csvBytesWritten = 0U;
+
+  csvResult = f_write(&USERFile, csvHeader, sizeof(csvHeader) - 1U, &csvBytesWritten);
+  if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvHeader) - 1U))
+  {
+    (void)f_close(&USERFile);
+    Error_Handler();
+  }
+
+  csvResult = f_write(&USERFile, csvRow1, sizeof(csvRow1) - 1U, &csvBytesWritten);
+  if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow1) - 1U))
+  {
+    (void)f_close(&USERFile);
+    Error_Handler();
+  }
+
+  csvResult = f_write(&USERFile, csvRow2, sizeof(csvRow2) - 1U, &csvBytesWritten);
+  if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow2) - 1U))
+  {
+    (void)f_close(&USERFile);
+    Error_Handler();
+  }
+
+  if (f_close(&USERFile) != FR_OK)
+  {
+    Error_Handler();
+  }
 
   /*
     * Used to initialize performance analysis library. When PERF_ANALYSIS
@@ -1224,7 +1278,7 @@ static void MX_SPI6_Init(void)
   hspi6.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi6.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi6.Init.NSS = SPI_NSS_SOFT;
-  hspi6.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
+  hspi6.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_256;
   hspi6.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi6.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi6.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;

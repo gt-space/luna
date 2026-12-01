@@ -99,7 +99,14 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
  ../Core/Src/../EKF/Inc/ekf.h ../Core/Src/../EKF/Inc/ekf_utils.h \
  ../Core/Src/../EKF/Inc/tests.h ../Core/Src/../EKF/Inc/ekf.h \
  ../Core/Src/../CControl/ccontrol.h ../Core/Inc/fault_logic.h \
- ../Core/Inc/main.h
+ ../Core/Inc/main.h /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h \
+ /home/spectre/Clones/luna/bam/FATFS/Target/ffconf.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
+ /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h
 ../Core/Inc/main.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal.h:
 ../Core/Inc/stm32h5xx_hal_conf.h:
@@ -211,3 +218,11 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
 ../Core/Src/../CControl/ccontrol.h:
 ../Core/Inc/fault_logic.h:
 ../Core/Inc/main.h:
+/home/spectre/Clones/luna/bam/FATFS/App/fatfs.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h:
+/home/spectre/Clones/luna/bam/FATFS/Target/ffconf.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
+/home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h:
