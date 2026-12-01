@@ -13,6 +13,7 @@ members = [
   "flight2",
   "sam",
   "servo",
+  "sslep",
   "sitl/isolab",
   "utility",
 ]

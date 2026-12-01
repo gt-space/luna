@@ -21,6 +21,7 @@ use crate::{
     communication::{check_heartbeat, establish_flight_computer_connection, send_data},
     pins::{SpiDevice, GPIO_CONTROLLER, SPI_INFO},
     tmp112::Tmp112,
+    max6675::{Error as Max6675Error, Max6675},
 };
 
 // Linux I2C bus for TMP112 board temperature sensors.
@@ -32,6 +33,10 @@ const I2C_BUS_PATH: &str = "/dev/i2c-1";
 // U10: ADD0=SDA → 0x4A
 // U11: ADD0=SCL → 0x4B
 const TMP112_ADDRESSES: [u8; 4] = [0x48, 0x49, 0x4A, 0x4B];
+
+type ThermocoupleSpi = ();
+type ThermocoupleCs = ();
+type ThermocoupleSensor = Max6675<ThermocoupleSpi, ThermocoupleCs>;
 
 // Four possible SSLEP states.
 pub enum State {
@@ -52,6 +57,7 @@ pub struct ConnectData {
     pub adcs: Vec<Box<dyn ADCFamily>>,
     pub i2c: I2cdev,
     pub tmp112s: Vec<Tmp112>,
+    pub thermocouples: Vec<ThermocoupleSensor>,
     pub abort_info: AbortInfo,
 }
 
@@ -59,6 +65,7 @@ pub struct MainLoopData {
     adcs: Vec<Box<dyn ADCFamily>>,
     i2c: I2cdev,
     tmp112s: Vec<Tmp112>,
+    thermocouples: Vec<ThermocoupleSensor>,
     my_data_socket: UdpSocket,
     my_command_socket: UdpSocket,
     fc_address: SocketAddr,
@@ -139,10 +146,13 @@ fn init() -> State {
         .map(|&addr| Tmp112::new(addr).expect("Invalid TMP112 I2C address"))
         .collect();
 
+    let thermocouples: Vec<ThermocoupleSensor> = Vec::new();
+
     State::Connect(ConnectData {
         adcs,
         i2c,
         tmp112s,
+        thermocouples,
         abort_info: AbortInfo {
             received_abort: false,
             last_heard_from_fc: Instant::now(),
@@ -172,6 +182,7 @@ fn connect(mut data: ConnectData) -> State {
         adcs: data.adcs,
         i2c: data.i2c,
         tmp112s: data.tmp112s,
+        thermocouples: data.thermocouples,
         my_data_socket: data_socket,
         my_command_socket: command_socket,
         fc_address,
@@ -234,6 +245,37 @@ fn process_commands(command_socket: &UdpSocket, fc_address: &SocketAddr) -> bool
     false
 }
 
+fn poll_thermocouples(thermocouples: &mut [ThermocoupleSensor]) -> Vec<SslepDataPoint> {
+    let mut datapoints = Vec::with_capacity(thermocouples.len());
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+
+    for (index, tc) in thermocouples.iter_mut().enumerate() {
+        match tc.get_temperature() {
+            Ok(celsius) => {
+                datapoints.push(SslepDataPoint::Sensor(SslepSensorDataPoint {
+                    channel: (index + 1) as u32,
+                    channel_type: SslepChannelType::Tc,
+                    // Convert Celsius → Kelvin for flight ingestion.
+                    value: f64::from(celsius) + 273.15,
+                    timestamp,
+                }));
+            }
+            Err(Max6675Error::ThermocoupleDisconnected) => {
+                eprintln!("MAX6675 channel {} thermocouple disconnected (open circuit)", index + 1);
+            }
+            Err(Max6675Error::BusError) => {
+                eprintln!("MAX6675 channel {} SPI/bus error", index + 1);
+            }
+        }
+    }
+
+    datapoints
+}
+
 // Read all four TMP112 board temperature sensors over I2C.
 // Returns one SslepDataPoint per sensor that responds.
 fn poll_tmp112s(i2c: &mut I2cdev, tmp112s: &[Tmp112]) -> Vec<SslepDataPoint> {
@@ -294,6 +336,9 @@ fn main_loop(mut data: MainLoopData) -> State {
     // Read board temperature sensors and append to datapoints.
     let tmp_readings = poll_tmp112s(&mut data.i2c, &data.tmp112s);
     datapoints.extend(tmp_readings);
+
+    let tc_readings = poll_thermocouples(&mut data.thermocouples);
+    datapoints.extend(tc_readings);
 
     // Send all measurements to Flight Computer.
     send_data(

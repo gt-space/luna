@@ -5,6 +5,7 @@ pub mod data;
 pub mod pins;
 pub mod state;
 pub mod tmp112;
+pub mod max6675;
 
 use std::net::SocketAddr;
 
