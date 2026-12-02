@@ -122,6 +122,12 @@ fn main() -> anyhow::Result<()> {
             .action(ArgAction::SetTrue),
         )
         .arg(
+          Arg::new("loopback")
+            .long("loopback")
+            .help("listen only on localhost")
+            .action(ArgAction::SetTrue),
+        )
+        .arg(
           Arg::new("quiet")
             .long("quiet")
             .short('q')

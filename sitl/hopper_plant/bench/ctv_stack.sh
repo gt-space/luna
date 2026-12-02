@@ -181,7 +181,7 @@ start_stack() {
   python3 "$HERE/nav_config.py" "$plant/plant.json" --vehicle-config "$HERE/sil.json" > vehicle.json \
     || die "nav_config.py --vehicle-config failed"
 
-  HOME="$D/home" launch servo "$D/servo.log" "$T/servo" serve --volatile --quiet
+  HOME="$D/home" launch servo "$D/servo.log" "$T/servo" serve --volatile --quiet --loopback
   launch ec "$D/ec.log" ./ec/sil_ec -p 8378 --applied-udp 127.0.0.1:5601 --speed 100
   launch bridge "$D/bridge.log" "$T/ctv-flight-computer" --sil-bridge --sil-feed-to 127.0.0.1:5600 \
     --sil-applied-port 5601 --sil-roll-port 5602 --sil-stay \

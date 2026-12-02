@@ -97,7 +97,7 @@ run_one() {
   PIDS=()
 
   ( cd "$dir"
-    HOME="$dir/home" "$SERVO" serve --volatile --quiet > servo.log 2>&1 &
+    HOME="$dir/home" "$SERVO" serve --volatile --quiet --loopback > servo.log 2>&1 &
     echo $! > servo.pid
     "$WORK/ec/sil_ec" -p 8378 --applied-udp 127.0.0.1:5601 $ec_args ${EC_ARGS_EXTRA:-} > ec.log 2>&1 &
     echo $! > ec.pid
