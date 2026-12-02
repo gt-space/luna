@@ -16,10 +16,11 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LUNA="$(cd "$HERE/../../.." && pwd)"
 HOPS="$HERE/../hops"
-PLANT="${HOPPER_PLANT_CODE:-$HERE/../plants/plant_strut}"
+PLANT="$(realpath -m -- "${HOPPER_PLANT_CODE:-$HERE/../plants/plant_strut}")" || exit 2
 [ -f "$PLANT/plant.json" ] || { echo "no plant.json in $PLANT" >&2; exit 2; }
-CONFIG="${SIL_CONFIG:-$HERE/sil.json}"
-OUT="${1:-$PWD/sil_hops}"
+CONFIG="$(realpath -m -- "${SIL_CONFIG:-$HERE/sil.json}")" || exit 2
+OUT="$(realpath -m -- "${1:-sil_hops}")" || exit 2
+export CARGO_TARGET_DIR="$(realpath -m -- "${CARGO_TARGET_DIR:-$LUNA/target}")"
 shift $(( $# > 0 ? 1 : 0 ))
 LIST="${*:-1 2 4}"
 WORK="$(mktemp -d)"
@@ -33,7 +34,7 @@ cp -r "$LUNA/firmware/fc_ec_link" "$WORK/ec"
 
 export HOPPER_PLANT_CODE="$PLANT"
 (cd "$LUNA" && cargo build -q -p ctv-flight-computer --features sim-plant) || exit 2
-BIN="${CARGO_TARGET_DIR:-$LUNA/target}/debug/ctv-flight-computer"
+BIN="$CARGO_TARGET_DIR/debug/ctv-flight-computer"
 
 echo "plant:  $PLANT"
 echo "config: $CONFIG"
