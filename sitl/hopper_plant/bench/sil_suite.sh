@@ -25,7 +25,15 @@ GAINS="${GAINS_DIR:-$HERE/../hops/4m/gains}"
 CONFIG="${SIL_CONFIG:-$HERE/sil.json}"
 FILTER="${1:-}"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+cleanup() {
+  if [ -n "${KEEP_LOGS:-}" ]; then
+    local output
+    mkdir -p "$KEEP_LOGS" && output="$(mktemp -d "$KEEP_LOGS/sil-suite.XXXXXXXX")" &&
+      cp -r "$WORK"/run-* "$output/" && echo "logs: $output"
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
 
 # Scenarios named "GMEKF: ..." fly on the navigation filter, fed the plant's own
 # sensors on the plant's clock; the others fly on the plant's true state
@@ -48,9 +56,9 @@ export HOPPER_PLANT_CODE="$PLANT"
 (cd "$LUNA" && cargo build -q -p ctv-flight-computer --features sim-plant) || exit 2
 BIN="${CARGO_TARGET_DIR:-$LUNA/target}/debug/ctv-flight-computer"
 
-pass=0 fail=0 total=0
+pass=0 gaps=0 fail=0 total=0
 
-# name | flight computer args | EC args | how it should end: PASS or KNOWN-FAIL [| gains]
+# name | flight computer args | EC args | expected verdict [| gains [| fault]]
 # The optional last field flies the scenario on another gain set, a folder under
 # sitl/hopper_plant/hops (in this repo) instead of $GAINS.
 scenarios=(
@@ -64,9 +72,9 @@ scenarios=(
   "operator terminate at 5 s|--sim-fault terminate:5 --sim-expect safed|| PASS"
   "operator abort at 3 s (ascending): land|--sim-fault abort:3 --sim-expect abort-land|| PASS"
   "operator abort at 9 s (descending): land|--sim-fault abort:9 --sim-expect abort-land|| PASS"
-  "EC stops answering 4.5 s into flight|--sim-expect safed|--drop-after-ms 10000| PASS"
-  "PA-12 A1 stops answering 4.5 s into flight|--sim-expect safed|--pa12-silent a1 --inject-at-ms 10000| PASS"
-  "attitude estimate biased 30 deg at 5 s|--sim-fault tilt-bias:5:30 --sim-expect abort-land|| KNOWN-FAIL"
+  "EC stops answering 4.5 s into flight|--sim-expect safed|--drop-after-ms 10000| PASS||EcLost"
+  "PA-12 A1 stops answering 4.5 s into flight|--sim-expect safed|--pa12-silent a1 --inject-at-ms 10000| PASS||EcLost"
+  "attitude estimate biased 30 deg at 5 s|--sim-fault tilt-bias:5:30 --sim-expect abort-land|| KNOWN-FAIL||Tilt"
   # On the GMEKF: the real filter, fed the plant's sensors on the plant's clock. The
   # roll torque is given to the plant (see README); the flight logic sees the
   # vehicle down on its own and cuts the engine.
@@ -92,8 +100,8 @@ run_one() {
   local name="$1" fc_args="$2" ec_args="$3" gains="${4:-$GAINS}"
   local gmekf_args=""
   [[ "$name" == GMEKF:* ]] && gmekf_args="--sim-gmekf $WORK/nav.json --sim-imu-lever=$LEVER"
-  local dir="$WORK/run"
-  rm -rf "$dir"; mkdir -p "$dir"
+  local dir="$WORK/run-$total"
+  mkdir -p "$dir"
   ( cd "$dir"
     "$WORK/ec/sil_ec" -p 8378 $ec_args > ec.log 2>&1 &
     local ec=$!
@@ -105,24 +113,32 @@ run_one() {
 }
 
 for entry in "${scenarios[@]}"; do
-  IFS='|' read -r name fc_args ec_args want hop_gains <<< "$entry"
+  IFS='|' read -r name fc_args ec_args want hop_gains expected_fault <<< "$entry"
   want="${want# }"
   want="${want% }"
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
   total=$((total + 1))
   run_one "$name" "$fc_args" "$ec_args" ${hop_gains:+"$HERE/../hops/$hop_gains"}
-  code="$(cat "$WORK/run/code")"
-  result="$(grep -E "SIL RESULT" "$WORK/run/fc.log" | tail -1 | sed -E 's/.*mode=Some\(([A-Za-z]*)\).*time_s=([0-9.]+).*apex_m=([0-9.]+).*landing_offset_m=([0-9.na/]+) impact_speed_mps=([0-9.na/]+).*faults=(\[.*\])/\1 t=\2 apex=\3 off=\4 impact=\5 \6/')"
+  dir="$WORK/run-$total"
+  code="$(cat "$dir/code" 2>/dev/null || echo 99)"
+  raw="$(grep -F 'SIL RESULT:' "$dir/fc.log" | tail -1)"
+  result="$(sed -E 's/.*mode=Some\(([A-Za-z]*)\).*time_s=([0-9.]+).*apex_m=([0-9.]+).*landing_offset_m=([0-9.na/]+) impact_speed_mps=([0-9.na/]+).*faults=(\[.*\])/\1 t=\2 apex=\3 off=\4 impact=\5 \6/' <<< "$raw")"
+  got=ERROR
+  if [ -n "$raw" ] && { [ -z "$expected_fault" ] || [[ "$raw" == *"faults=["*"$expected_fault"* ]]; }; then
+    if [ "$code" = 0 ] && grep -Fq 'SIL VERDICT: PASS' "$dir/fc.log"; then got=PASS
+    elif [ "$code" = 2 ] && grep -Fq 'SIL VERDICT: FAIL' "$dir/fc.log" &&
+      [[ "$want" != KNOWN-FAIL || "$raw" != *"faults=["*"EcLost"* ]]; then got=FAIL
+    fi
+  fi
   [ -z "$result" ] && result="(no result: exit $code)"
-  if [ "$code" = 0 ]; then got=PASS; else got=FAIL; fi
   if [ "$want" = PASS ] && [ "$got" = PASS ]; then verdict="ok"; pass=$((pass + 1))
-  elif [ "$want" = KNOWN-FAIL ] && [ "$got" = FAIL ]; then verdict="known gap"; pass=$((pass + 1))
+  elif [ "$want" = KNOWN-FAIL ] && [ "$got" = FAIL ]; then verdict="known gap"; gaps=$((gaps + 1))
   elif [ "$want" = KNOWN-FAIL ] && [ "$got" = PASS ]; then verdict="NOW PASSES: update the suite"; fail=$((fail + 1))
   else verdict="UNEXPECTED $got"; fail=$((fail + 1)); fi
   printf '%-62s %-10s %s\n' "$name" "[$verdict]" "$result"
-  [ "$verdict" != ok ] && [ "$verdict" != "known gap" ] && grep -E "SIL VERDICT|rror|panick" "$WORK/run/fc.log" | head -3 | sed 's/^/    /'
+  [ "$verdict" != ok ] && [ "$verdict" != "known gap" ] && grep -E "SIL VERDICT|rror|panick" "$dir/fc.log" | head -3 | sed 's/^/    /'
 done
 
 echo
-echo "$pass of $total scenarios ended as listed, $fail did not"
-[ "$fail" = 0 ]
+echo "$pass passed, $gaps known gaps, $fail unexpected of $total"
+[ "$total" -gt 0 ] && [ "$fail" = 0 ]

@@ -42,7 +42,11 @@ PIDS=()
 cleanup() {
   for pid in "${PIDS[@]:-}"; do kill "$pid" 2>/dev/null; done
   wait 2>/dev/null
-  [ -n "${KEEP_LOGS:-}" ] && { mkdir -p "$KEEP_LOGS" && cp -r "$WORK"/run "$KEEP_LOGS"/ 2>/dev/null; }
+  if [ -n "${KEEP_LOGS:-}" ]; then
+    local output
+    mkdir -p "$KEEP_LOGS" && output="$(mktemp -d "$KEEP_LOGS/sil-ops.XXXXXXXX")" &&
+      cp -r "$WORK"/run-* "$output/" && echo "logs: $output"
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -78,22 +82,22 @@ python3 "$HERE/nav_config.py" "$PLANT/plant.json" > "$WORK/nav.json" || exit 2
 # (imu_lever_m), which nav_config.py fills in for this plant
 python3 "$HERE/nav_config.py" "$PLANT/plant.json" --vehicle-config "$CONFIG" > "$WORK/vehicle.json" || exit 2
 
-pass=0 fail=0 total=0
+pass=0 gaps=0 fail=0 total=0
 
-# name | operator args | EC args | how it should end: PASS or KNOWN-FAIL
+# name | operator args | EC args | expected verdict [| known fault pattern]
 scenarios=(
   "start by GUI commands, terminate at 0.5 s|--terminate-at 0.5 --expect safed --expect-fault ManualTerminate|--speed 100| PASS"
   "re-initialize navigation first, then terminate at 0.5 s|--reinit-nav --terminate-at 0.5 --expect safed --expect-fault ManualTerminate|--speed 100| PASS"
   "start by Python sequence, terminate at 0.5 s|--via sequence --terminate-at 0.5 --expect safed --expect-fault ManualTerminate|--speed 100| PASS"
-  "start by GUI commands, abort at 0.5 s|--abort-at 0.5 --expect abort-land --expect-fault ManualAbort|--speed 100| KNOWN-FAIL"
-  "nominal hop, PA-12 at 100 mm/s|--expect landed|--speed 100| KNOWN-FAIL"
-  "nominal hop, PA-12 at its datasheet 36 mm/s|--expect landed|--speed 36| KNOWN-FAIL"
+  "start by GUI commands, abort at 0.5 s|--abort-at 0.5 --expect abort-land --expect-fault ManualAbort|--speed 100| KNOWN-FAIL|ManualAbort"
+  "nominal hop, PA-12 at 100 mm/s|--expect landed|--speed 100| KNOWN-FAIL|Tilt,Uncontrollable"
+  "nominal hop, PA-12 at its datasheet 36 mm/s|--expect landed|--speed 36| KNOWN-FAIL|Tilt,Uncontrollable"
 )
 
 run_one() {
   local ops_args="$1" ec_args="$2"
-  local dir="$WORK/run"
-  rm -rf "$dir"; mkdir -p "$dir/home" "$dir/logs"
+  local dir="$WORK/run-$total"
+  mkdir -p "$dir/home" "$dir/logs"
   PIDS=()
 
   ( cd "$dir"
@@ -117,27 +121,35 @@ run_one() {
 }
 
 for entry in "${scenarios[@]}"; do
-  IFS='|' read -r name ops_args ec_args want <<< "$entry"
+  IFS='|' read -r name ops_args ec_args want gap_faults <<< "$entry"
   want="${want# }"
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
   total=$((total + 1))
   run_one "$ops_args" "$ec_args"
-  code="$(cat "$WORK/run/code" 2>/dev/null || echo 99)"
-  result="$(grep -E "OPS RESULT" "$WORK/run/ops.log" | tail -1 | sed -E "s/OPS RESULT: //")"
-  bridge="$(grep -E "BRIDGE RESULT" "$WORK/run/bridge.log" | tail -1 | sed -E 's/.*apex_m=([0-9.]+).*impact_speed_mps=([0-9.na]+).*/plant: apex \1 m, impact \2 m\/s/')"
+  dir="$WORK/run-$total"
+  code="$(cat "$dir/code" 2>/dev/null || echo 99)"
+  result="$(sed -n 's/^OPS RESULT: //p' "$dir/ops.log" | tail -1)"
+  bridge="$(grep -E "BRIDGE RESULT" "$dir/bridge.log" | tail -1 | sed -E 's/.*apex_m=([0-9.]+).*impact_speed_mps=([0-9.na]+).*/plant: apex \1 m, impact \2 m\/s/')"
+  got=ERROR
+  if [ -n "$result" ]; then
+    if [ "$code" = 0 ] && grep -q '^OPS VERDICT: PASS' "$dir/ops.log"; then got=PASS
+    elif [ "$code" = 2 ] && grep -q '^OPS VERDICT: FAIL' "$dir/ops.log"; then
+      fault_pattern="${gap_faults//,/|}"
+      if [[ -n "$fault_pattern" && "$result" =~ fault=\'($fault_pattern) ]]; then got=FAIL; fi
+    fi
+  fi
   [ -z "$result" ] && result="(no result: exit $code)"
-  if [ "$code" = 0 ]; then got=PASS; else got=FAIL; fi
   if [ "$want" = PASS ] && [ "$got" = PASS ]; then verdict="ok"; pass=$((pass + 1))
-  elif [ "$want" = KNOWN-FAIL ] && [ "$got" = FAIL ]; then verdict="known gap"; pass=$((pass + 1))
+  elif [ "$want" = KNOWN-FAIL ] && [ "$got" = FAIL ]; then verdict="known gap"; gaps=$((gaps + 1))
   elif [ "$want" = KNOWN-FAIL ] && [ "$got" = PASS ]; then verdict="NOW PASSES: update the suite"; fail=$((fail + 1))
   else verdict="UNEXPECTED $got"; fail=$((fail + 1)); fi
   printf '%-48s [%s]\n    %s\n    %s\n' "$name" "$verdict" "$result" "$bridge"
   if [ "$verdict" != ok ] && [ "$verdict" != "known gap" ]; then
-    grep -E "OPS (VERDICT|ERROR)" "$WORK/run/ops.log" | head -3 | sed 's/^/    /'
+    grep -E "OPS (VERDICT|ERROR)" "$dir/ops.log" | head -3 | sed 's/^/    /'
     echo "    (set KEEP_LOGS=<dir> to keep the logs of every process)"
   fi
 done
 
 echo
-echo "$pass of $total scenarios ended as listed, $fail did not"
-[ "$fail" = 0 ]
+echo "$pass passed, $gaps known gaps, $fail unexpected of $total"
+[ "$total" -gt 0 ] && [ "$fail" = 0 ]
