@@ -249,8 +249,8 @@ impl ShadowNavConfig {
                 ));
             }
         }
-        if self.use_lidar && ids.iter().any(|configured| !configured) {
-            return Err("use_lidar requires mounts for LiDAR IDs 1 through 4".into());
+        if self.use_lidar && (!ids[0] || ids.windows(2).any(|pair| !pair[0] && pair[1])) {
+            return Err("use_lidar requires consecutive mount IDs starting at 1".into());
         }
         Ok(())
     }
@@ -1375,8 +1375,14 @@ mod tests {
 
         config.lidar_mounts[3].id = 3;
         assert!(config.validate().unwrap_err().contains("duplicate"));
-        config.lidar_mounts = vec![mount(1)];
-        assert!(config.validate().unwrap_err().contains("requires mounts"));
+        config.lidar_mounts = vec![mount(2), mount(1)];
+        config.validate().unwrap();
+        let filter = config.filter_config();
+        assert_eq!(filter.lidar_mounts.len(), 2);
+        assert_eq!(filter.lidar_mounts[0].position_body.x, 1.0);
+        assert_eq!(filter.lidar_mounts[1].position_body.x, 2.0);
+        config.lidar_mounts = vec![mount(1), mount(3)];
+        assert!(config.validate().unwrap_err().contains("consecutive"));
         config.use_lidar = false;
         config.lidar_mounts = vec![ShadowLidarMount {
             height_imu: f64::NAN,

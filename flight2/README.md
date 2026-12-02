@@ -224,7 +224,8 @@ were used (`ok`) or rejected (`GATED`). The full list of settings is `ShadowNavC
 
 LiDAR fusion is off by default. Do not enable it until the mounts and frame
 convention have been measured and checked. With `use_lidar: true`, configure
-all four IDs; each beam must be a unit direction in body axes, sensor position
+the installed sensors in a consecutive set of IDs starting at 1. Each beam
+must be a unit direction in body axes, sensor position
 is relative to the IMU, which is the filter's origin, and `height_imu` is the
 IMU's height above the ground when the state's down coordinate is zero (on the
 pad). The state is the IMU's: the flight logic transforms it to the controller's
@@ -236,9 +237,7 @@ reference point with the lever arm (`imu_lever_m` in the vehicle config, `--gnc-
   "use_lidar": true,
   "lidar_mounts": [
     {"id": 1, "beam_dir_body": [0.0, 0.0, -1.0], "position_body": [0.0, 0.0, 0.0], "height_imu": 1.0},
-    {"id": 2, "beam_dir_body": [0.0, 0.0, -1.0], "position_body": [0.0, 0.0, 0.0], "height_imu": 1.0},
-    {"id": 3, "beam_dir_body": [0.0, 0.0, -1.0], "position_body": [0.0, 0.0, 0.0], "height_imu": 1.0},
-    {"id": 4, "beam_dir_body": [0.0, 0.0, -1.0], "position_body": [0.0, 0.0, 0.0], "height_imu": 1.0}
+    {"id": 2, "beam_dir_body": [0.0, 0.0, -1.0], "position_body": [0.0, 0.0, 0.0], "height_imu": 1.0}
   ]
 }
 ```
