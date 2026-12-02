@@ -616,8 +616,14 @@ pub(crate) struct EcLinkHandle {
     demand: Arc<Mutex<Option<(Demand, Instant)>>>,
     requests: mpsc::SyncSender<Request>,
     snapshot: Arc<Mutex<LinkSnapshot>>,
-    stop: Arc<AtomicBool>,
+    signals: Arc<LinkSignals>,
     thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct LinkSignals {
+    terminate: AtomicBool,
+    stop: AtomicBool,
 }
 
 impl EcLinkHandle {
@@ -648,6 +654,10 @@ impl EcLinkHandle {
 
     /// Asks the link to run a transaction. Answers are printed as they come.
     pub(crate) fn request(&self, request: Request) -> Result<(), RequestError> {
+        if request == Request::Terminate {
+            self.signals.terminate.store(true, Ordering::Release);
+            return Ok(());
+        }
         self.requests
             .try_send(request)
             .map_err(|_| RequestError::QueueFull)
@@ -672,7 +682,7 @@ impl EcLinkHandle {
 
 impl Drop for EcLinkHandle {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.signals.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -700,13 +710,13 @@ pub(crate) fn spawn(
 
     let demand = Arc::new(Mutex::new(None));
     let snapshot = Arc::new(Mutex::new(LinkSnapshot::default()));
-    let stop = Arc::new(AtomicBool::new(false));
+    let signals = Arc::new(LinkSignals::default());
     let (requests, request_receiver) = mpsc::sync_channel(QUEUE_LEN);
 
     let thread = {
         let demand = Arc::clone(&demand);
         let snapshot = Arc::clone(&snapshot);
-        let stop = Arc::clone(&stop);
+        let signals = Arc::clone(&signals);
         thread::Builder::new()
             .name("ec-link".into())
             .spawn(move || {
@@ -717,7 +727,7 @@ pub(crate) fn spawn(
                     &demand,
                     &request_receiver,
                     &snapshot,
-                    &stop,
+                    &signals,
                 )
             })?
     };
@@ -726,7 +736,7 @@ pub(crate) fn spawn(
         demand,
         requests,
         snapshot,
-        stop,
+        signals,
         thread: Some(thread),
     })
 }
@@ -738,13 +748,13 @@ fn run(
     demand: &Mutex<Option<(Demand, Instant)>>,
     requests: &mpsc::Receiver<Request>,
     snapshot: &Mutex<LinkSnapshot>,
-    stop: &AtomicBool,
+    signals: &LinkSignals,
 ) {
     let start = Instant::now();
     let mut link = FcLink::new(config);
     let mut buf = [0u8; MAX_DATAGRAM_LEN + 1];
 
-    while !stop.load(Ordering::Relaxed) {
+    while !signals.stop.load(Ordering::Relaxed) {
         // Everything that has arrived; the sleep at the end paces the loop.
         loop {
             match socket.recv_from(&mut buf) {
@@ -772,10 +782,15 @@ fn run(
             let _ = link.set_demand(new_demand, set_at.saturating_duration_since(start));
         }
 
-        while let Ok(request) = requests.try_recv() {
+        for _ in 0..QUEUE_LEN {
+            let Ok(request) = requests.try_recv() else { break };
             if let Err(e) = link.request(request) {
                 println!("EC link: {request:?} not sent: {e}");
             }
+        }
+
+        if signals.terminate.swap(false, Ordering::Acquire) {
+            let _ = link.request(Request::Terminate);
         }
 
         for datagram in link.poll(start.elapsed()) {
@@ -1193,6 +1208,24 @@ mod tests {
             link.request(Request::Disarm).unwrap();
         }
         assert_eq!(link.request(Request::Disarm), Err(RequestError::QueueFull));
+    }
+
+    #[test]
+    fn terminate_has_a_slot_when_the_worker_queue_is_full() {
+        let (requests, _receiver) = mpsc::sync_channel(QUEUE_LEN);
+        let handle = EcLinkHandle {
+            demand: Arc::new(Mutex::new(None)),
+            requests,
+            snapshot: Arc::new(Mutex::new(LinkSnapshot::default())),
+            signals: Arc::new(LinkSignals::default()),
+            thread: None,
+        };
+        for _ in 0..QUEUE_LEN {
+            handle.request(Request::Disarm).unwrap();
+        }
+        assert_eq!(handle.request(Request::Disarm), Err(RequestError::QueueFull));
+        handle.request(Request::Terminate).unwrap();
+        assert!(handle.signals.terminate.swap(false, Ordering::Acquire));
     }
 
     #[test]
