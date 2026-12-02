@@ -47,7 +47,7 @@
 #include "stdatomic.h"
 
 #include "fault_logic.h"
-#include "fatfs.h"
+#include "sd_functions.h"
 #include "sd_logger.h"
 
 #ifdef PERF_ANALYSIS
@@ -87,6 +87,8 @@ SPI_HandleTypeDef hspi1;
 SPI_HandleTypeDef hspi2;
 SPI_HandleTypeDef hspi3;
 SPI_HandleTypeDef hspi6;
+DMA_HandleTypeDef handle_GPDMA2_Channel5;
+DMA_HandleTypeDef handle_GPDMA2_Channel4;
 
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim5;
@@ -108,6 +110,7 @@ void SystemClock_Config(void);
 static void MPU_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_GPDMA1_Init(void);
+static void MX_GPDMA2_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_ICACHE_Init(void);
@@ -312,6 +315,7 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_GPDMA1_Init();
+  MX_GPDMA2_Init();
   MX_ADC1_Init();
   MX_I2C1_Init();
   MX_ICACHE_Init();
@@ -357,62 +361,13 @@ int main(void)
    // with the ADC
    HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
 
-   // Initialize the filesystem
-
-   /* One-shot FAT32 CSV write test. SPI6 and GPIO are initialized above. */
-   MX_FATFS_Init();
-   if (retUSER != 0U)
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_INIT_ERROR;
-	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_INIT_ERROR;
-   }
-
-   FRESULT csvResult = f_mount(&USERFatFS, USERPath, 1U);
-   if ((csvResult != FR_OK) || (USERFatFS.fs_type != FS_FAT32))
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_MOUNT_ERROR;
-	   doubleBuffReco[sendIdx].status =  (float32_t) FATFS_MOUNT_ERROR;
-   }
-
-   /* CREATE_NEW preserves an existing file; remove/rename it before rebooting
-      if you want this test to create it again. */
-   csvResult = f_open(&USERFile, "0:/BAMTEST.CSV", FA_WRITE | FA_CREATE_ALWAYS);
-   if (csvResult != FR_OK && csvResult != FR_EXIST)
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
-	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
-   }
-
-   static const char csvHeader[] = "Timestep,Bread Count\r\n";
-   static const char csvRow1[] = "1,100\r\n";
-   static const char csvRow2[] = "2,256\r\n";
-   UINT csvBytesWritten = 0U;
-
-   csvResult = f_write(&USERFile, csvHeader, sizeof(csvHeader) - 1U, &csvBytesWritten);
-   if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvHeader) - 1U))
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
-   }
-
-   csvResult = f_write(&USERFile, csvRow1, sizeof(csvRow1) - 1U, &csvBytesWritten);
-   if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow1) - 1U))
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
-   }
-
-   csvResult = f_write(&USERFile, csvRow2, sizeof(csvRow2) - 1U, &csvBytesWritten);
-   if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow2) - 1U))
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
-   }
-
-   if (f_close(&USERFile) != FR_OK)
-   {
-	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+   // Initialize and verify the SD filesystem before using it.
+   FRESULT sd_mount_result = sd_mount();
+   if (sd_mount_result != FR_OK) {
+     doubleBuffReco[writeIdx].status = (float32_t) FATFS_MOUNT_ERROR;
+     doubleBuffReco[sendIdx].status = (float32_t) FATFS_MOUNT_ERROR;
+   } else {
+     sd_list_files();
    }
 
    // Initialize SPI Device Wrapper Libraries
@@ -560,20 +515,24 @@ int main(void)
    	 bool update_baro_fmf = atomic_load(&baroEventCount);
 
    	 // Open flight log file
-
-     /* CREATE_NEW preserves an existing file; remove/rename it before rebooting
-        if you want this test to create it again. */
-     csvResult = f_open(&USERFile, "0:/BAM_FLIGHT_DATA.CSV", FA_WRITE | FA_CREATE_ALWAYS);
-     if (csvResult != FR_OK && csvResult != FR_EXIST)
-     {
-  	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
-  	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
-     }
-
-     if (csvResult == FR_OK && write_state_vector_header() != FR_OK)
-     {
-       doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-       doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+     static FIL flightLogFile;
+     bool flightLogOpen = false;
+     if (sd_mount_result != FR_OK) {
+       doubleBuffReco[writeIdx].status = (float32_t) FATFS_MOUNT_ERROR;
+       doubleBuffReco[sendIdx].status = (float32_t) FATFS_MOUNT_ERROR;
+     } else {
+       FRESULT flightLogOpenResult = sd_open_new_file(
+           &flightLogFile, "0:/bam_flight_logs.csv");
+       if (flightLogOpenResult != FR_OK) {
+         doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
+         doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
+       } else if (write_state_vector_header(&flightLogFile) != FR_OK) {
+         doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+         doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+         (void)f_close(&flightLogFile);
+       } else {
+         flightLogOpen = true;
+       }
      }
 
    	// Variables that measure how much time we have had a negative downwards velocity
@@ -801,22 +760,26 @@ int main(void)
 	      PERF_END(PERF_21x21_MEMCPY, 6);
 	      memcpy(&doubleBuffReco[writeIdx], xPrev.pData, 22*sizeof(float32_t));
 
+	      // Write the completed sample while writeIdx still points to it.
+		  if (flightLogOpen) {
+			PERF_START(9);
+			FRESULT flightLogWriteResult = write_state_vector(
+				&flightLogFile, &doubleBuffReco[writeIdx], get_system_time(),
+				launched, baroValid, magValid, gpsValid);
+			PERF_END(PERF_WRITE_STATE_VECTOR, 9);
+
+			if (flightLogWriteResult != FR_OK) {
+			  doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+			  (void)f_close(&flightLogFile);
+			  flightLogOpen = false;
+			}
+		  }
+
 	      // Switch the sending and writing buffer for RECO-FC commnication.
 	      __disable_irq();
 	      atomic_fetch_xor(&writeIdx, 1);
 	      atomic_fetch_xor(&sendIdx, 1);
 	      __enable_irq();
-
-	      PERF_START(9);
-		  csvResult = write_state_vector(&doubleBuffReco[sendIdx], get_system_time(),
-										 launched, baroValid, magValid, gpsValid);
-	      PERF_END(PERF_WRITE_STATE_VECTOR, 9);
-
-
-		  if (csvResult != FR_OK) {
-			doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-			doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
-		  }
 
 	      // Iteration Number Increment
 	  	  numIterations++;
@@ -1047,6 +1010,36 @@ static void MX_GPDMA1_Init(void)
   /* USER CODE BEGIN GPDMA1_Init 2 */
 
   /* USER CODE END GPDMA1_Init 2 */
+
+}
+
+/**
+  * @brief GPDMA2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_GPDMA2_Init(void)
+{
+
+  /* USER CODE BEGIN GPDMA2_Init 0 */
+
+  /* USER CODE END GPDMA2_Init 0 */
+
+  /* Peripheral clock enable */
+  __HAL_RCC_GPDMA2_CLK_ENABLE();
+
+  /* GPDMA2 interrupt Init */
+    HAL_NVIC_SetPriority(GPDMA2_Channel4_IRQn, 0, 0);
+    HAL_NVIC_EnableIRQ(GPDMA2_Channel4_IRQn);
+    HAL_NVIC_SetPriority(GPDMA2_Channel5_IRQn, 0, 0);
+    HAL_NVIC_EnableIRQ(GPDMA2_Channel5_IRQn);
+
+  /* USER CODE BEGIN GPDMA2_Init 1 */
+
+  /* USER CODE END GPDMA2_Init 1 */
+  /* USER CODE BEGIN GPDMA2_Init 2 */
+
+  /* USER CODE END GPDMA2_Init 2 */
 
 }
 
@@ -1372,7 +1365,7 @@ static void MX_SPI6_Init(void)
   hspi6.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi6.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi6.Init.NSS = SPI_NSS_SOFT;
-  hspi6.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_256;
+  hspi6.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;
   hspi6.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi6.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi6.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -1716,12 +1709,19 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, nCS_MAG_A_Pin|nCS_BARO_B_Pin, GPIO_PIN_SET);
 
-  /*Configure GPIO pins : SD_CS_Pin nCS_MAG_C_Pin */
-  GPIO_InitStruct.Pin = SD_CS_Pin|nCS_MAG_C_Pin;
+  /*Configure GPIO pin : SD_CS_Pin */
+  GPIO_InitStruct.Pin = SD_CS_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(SD_CS_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : nCS_MAG_C_Pin */
+  GPIO_InitStruct.Pin = nCS_MAG_C_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOH, &GPIO_InitStruct);
+  HAL_GPIO_Init(nCS_MAG_C_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : STATUS_LED_Pin nCS_BARO_A_Pin nCS_BARO_C_Pin nCS_IMU_C_Pin */
   GPIO_InitStruct.Pin = STATUS_LED_Pin|nCS_BARO_A_Pin|nCS_BARO_C_Pin|nCS_IMU_C_Pin;

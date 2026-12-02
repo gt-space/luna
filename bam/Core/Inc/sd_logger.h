@@ -40,8 +40,9 @@ typedef struct {
 // */
 //void SD_Logger_Record(const reco_message_t *completed);
 
-FRESULT write_state_vector_header(void);
-FRESULT write_state_vector(const reco_message_t *record,
+FRESULT write_state_vector_header(FIL *file);
+FRESULT write_state_vector(FIL *file,
+                           const reco_message_t *record,
                            uint32_t timestamp,
                            bool launched,
                            bool baro_valid,

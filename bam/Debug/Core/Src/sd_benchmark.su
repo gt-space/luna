@@ -1,0 +1,3 @@
+../Core/Src/sd_benchmark.c:43:10:sd_benchmark_write	1088	static
+../Core/Src/sd_benchmark.c:74:10:sd_benchmark_read	1088	static
+../Core/Src/sd_benchmark.c:104:6:sd_benchmark	8	static

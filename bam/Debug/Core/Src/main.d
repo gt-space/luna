@@ -99,7 +99,8 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
  ../Core/Src/../EKF/Inc/ekf.h ../Core/Src/../EKF/Inc/ekf_utils.h \
  ../Core/Src/../EKF/Inc/tests.h ../Core/Src/../EKF/Inc/ekf.h \
  ../Core/Src/../CControl/ccontrol.h ../Core/Inc/fault_logic.h \
- ../Core/Inc/main.h /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h \
+ ../Core/Inc/main.h ../Core/Inc/sd_functions.h \
+ /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h \
  /home/spectre/Clones/luna/bam/FATFS/Target/ffconf.h \
@@ -220,6 +221,7 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
 ../Core/Src/../CControl/ccontrol.h:
 ../Core/Inc/fault_logic.h:
 ../Core/Inc/main.h:
+../Core/Inc/sd_functions.h:
 /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h:

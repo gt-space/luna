@@ -41,10 +41,7 @@ FATFS/Target/user_diskio.o: ../FATFS/Target/user_diskio.c \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_tim_ex.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart_ex.h \
- ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h \
- ../FATFS/Target/user_diskio_spi.h \
- /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h \
- /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h
+ ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h:
@@ -89,6 +86,3 @@ FATFS/Target/user_diskio.o: ../FATFS/Target/user_diskio.c \
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart_ex.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h:
-../FATFS/Target/user_diskio_spi.h:
-/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h:
-/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:

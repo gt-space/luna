@@ -1,2 +1,2 @@
-../Core/Src/sd_logger.c:18:9:write_state_vector_header	2
-../Core/Src/sd_logger.c:29:9:write_state_vector	4
+../Core/Src/sd_logger.c:19:9:write_state_vector_header	4
+../Core/Src/sd_logger.c:37:9:write_state_vector	5

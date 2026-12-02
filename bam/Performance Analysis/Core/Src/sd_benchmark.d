@@ -1,7 +1,8 @@
-Middlewares/Third_Party/FatFs/src/option/ccsbcs.o: \
- ../Middlewares/Third_Party/FatFs/src/option/ccsbcs.c \
- ../Middlewares/Third_Party/FatFs/src/option/../ff.h \
- ../Middlewares/Third_Party/FatFs/src/option/../integer.h \
+Core/Src/sd_benchmark.o: ../Core/Src/sd_benchmark.c \
+ ../Core/Inc/sd_benchmark.h \
+ /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h \
  /home/spectre/Clones/luna/bam/FATFS/Target/ffconf.h ../Core/Inc/main.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal.h \
  ../Core/Inc/stm32h5xx_hal_conf.h \
@@ -40,9 +41,16 @@ Middlewares/Third_Party/FatFs/src/option/ccsbcs.o: \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_tim_ex.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart_ex.h \
- ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h
-../Middlewares/Third_Party/FatFs/src/option/../ff.h:
-../Middlewares/Third_Party/FatFs/src/option/../integer.h:
+ ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h \
+ /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
+ /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h \
+ ../Core/Inc/sd_functions.h
+../Core/Inc/sd_benchmark.h:
+/home/spectre/Clones/luna/bam/FATFS/App/fatfs.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h:
 /home/spectre/Clones/luna/bam/FATFS/Target/ffconf.h:
 ../Core/Inc/main.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal.h:
@@ -83,3 +91,8 @@ Middlewares/Third_Party/FatFs/src/option/ccsbcs.o: \
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart_ex.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:
+/home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
+/home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h:
+../Core/Inc/sd_functions.h:

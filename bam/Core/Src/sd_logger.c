@@ -2,6 +2,7 @@
  * @brief Buffered FatFs logging for BAM's completed sensor and EKF records.
  */
 #include "sd_logger.h"
+#include "sddebug.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -15,25 +16,33 @@ static const char bamFlightHeader[] =
     "blewUp,gpsData0,gpsData1,gpsData2,"
     "baroV,magV,gpsV,launched\r\n";
 
-FRESULT write_state_vector_header(void)
+FRESULT write_state_vector_header(FIL *file)
 {
+  if (file == NULL) {
+    return FR_INVALID_PARAMETER;
+  }
+
   UINT written = 0U;
-  FRESULT result = f_write(&USERFile, bamFlightHeader,
+  FRESULT result = f_write(file, bamFlightHeader,
                            (UINT)(sizeof bamFlightHeader - 1U), &written);
   if (result != FR_OK) {
     return result;
   }
-  return (written == sizeof bamFlightHeader - 1U) ? FR_OK : FR_DENIED;
+  if (written != sizeof bamFlightHeader - 1U) {
+    return FR_DENIED;
+  }
+  return f_sync(file);
 }
 
-FRESULT write_state_vector(const reco_message_t *record,
+FRESULT write_state_vector(FIL *file,
+                           const reco_message_t *record,
                            uint32_t timestamp,
                            bool launched,
                            bool baro_valid,
                            bool mag_valid,
                            bool gps_valid)
 {
-  if (record == NULL) {
+  if (file == NULL || record == NULL) {
     return FR_INVALID_PARAMETER;
   }
 
@@ -72,7 +81,7 @@ FRESULT write_state_vector(const reco_message_t *record,
   }
 
   UINT written = 0U;
-  FRESULT result = f_write(&USERFile, row, (UINT)length, &written);
+  FRESULT result = f_write(file, row, (UINT)length, &written);
   if (result != FR_OK) {
     return result;
   }
