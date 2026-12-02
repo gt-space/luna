@@ -18,6 +18,19 @@ typedef enum {
 	LAUNCH 			= 0x79,
 } COMMS_OPCODE_T;
 
+typedef enum {
+	FATFS_INIT_ERROR = 0,
+	FATFS_MOUNT_ERROR = 1,
+	FATFS_OPEN_ERROR = 2,
+	FATFS_WRITE_ERROR = 3,
+	FATFS_CLOSE_ERROR = 4,
+} FATFS_STATUS_T;
+
+typedef enum {
+	NO_GPS_FIX = 0,
+	GPS_FIX_ENABLED = 1,
+};
+
 // 204 bytes
 typedef struct __attribute__((packed)) {
 		float32_t quaternion[4]; // attitude of vehicle
@@ -32,14 +45,14 @@ typedef struct __attribute__((packed)) {
 		float32_t magData[3]; // XYZ Magnetometer Data
 		float32_t temperature; // Temperature from barometer
 		float32_t pressure;    // Pressure from barometer
-		float32_t vref_ch1_dr1;  // Channel 1 Driver 1 Voltage (VREF-FB1-A)
-		float32_t vref_ch1_dr2;  // Channel 1 Driver 2 Voltage (VREF-FB1-B)
-		float32_t vref_ch2_dr1;  // Channel 2 Driver 1 Voltage (VREF-FB2-A)
-		float32_t vref_ch2_dr2;  // Channel 2 Driver 2 Voltage (VREF-FB2-B)
-		float32_t sns1_current; // Recovery Driver 1 current
-		float32_t sns2_current; // Recovery Driver 2 current
-		float32_t v_rail_24v; // 24 V Rail Voltage
-		float32_t v_rail_3v3; // 3.3 V Rail Voltage
+		float32_t v_rail_3v3;  // Channel 1 Driver 1 Voltage (VREF-FB1-A)
+		float32_t isns_stm32_filt;  // Channel 1 Driver 2 Voltage (VREF-FB1-B)
+		float32_t isns_imua_filt;  // Channel 2 Driver 1 Voltage (VREF-FB2-A)
+		float32_t isns_baroa_filt;  // Channel 2 Driver 2 Voltage (VREF-FB2-B)
+		float32_t isns_maga_filt; // Recovery Driver 1 current
+		float32_t v_rail_5v; // Recovery Driver 2 current
+		float32_t v_rail_12v; // 24 V Rail Voltage
+		float32_t  status; // 3.3 V Rail Voltage
 		float32_t fading_memory_baro;
 		float32_t fading_memory_gps;
 		uint8_t stage1En;        // Pulled high when STM32 says to deploy drouge

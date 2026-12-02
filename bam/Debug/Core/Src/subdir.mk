@@ -10,6 +10,7 @@ C_SRCS += \
 ../Core/Src/LIS3MDL.c \
 ../Core/Src/MS5611.c \
 ../Core/Src/SPI_Device.c \
+../Core/Src/ZED-F9P-02B.c \
 ../Core/Src/fault_logic.c \
 ../Core/Src/main.c \
 ../Core/Src/performance.c \
@@ -26,6 +27,7 @@ OBJS += \
 ./Core/Src/LIS3MDL.o \
 ./Core/Src/MS5611.o \
 ./Core/Src/SPI_Device.o \
+./Core/Src/ZED-F9P-02B.o \
 ./Core/Src/fault_logic.o \
 ./Core/Src/main.o \
 ./Core/Src/performance.o \
@@ -42,6 +44,7 @@ C_DEPS += \
 ./Core/Src/LIS3MDL.d \
 ./Core/Src/MS5611.d \
 ./Core/Src/SPI_Device.d \
+./Core/Src/ZED-F9P-02B.d \
 ./Core/Src/fault_logic.d \
 ./Core/Src/main.d \
 ./Core/Src/performance.d \
@@ -60,7 +63,7 @@ Core/Src/%.o Core/Src/%.su Core/Src/%.cyclo: ../Core/Src/%.c Core/Src/subdir.mk
 clean: clean-Core-2f-Src
 
 clean-Core-2f-Src:
-	-$(RM) ./Core/Src/ASM330LHGB1.cyclo ./Core/Src/ASM330LHGB1.d ./Core/Src/ASM330LHGB1.o ./Core/Src/ASM330LHGB1.su ./Core/Src/LIS2MDL.cyclo ./Core/Src/LIS2MDL.d ./Core/Src/LIS2MDL.o ./Core/Src/LIS2MDL.su ./Core/Src/LIS3MDL.cyclo ./Core/Src/LIS3MDL.d ./Core/Src/LIS3MDL.o ./Core/Src/LIS3MDL.su ./Core/Src/MS5611.cyclo ./Core/Src/MS5611.d ./Core/Src/MS5611.o ./Core/Src/MS5611.su ./Core/Src/SPI_Device.cyclo ./Core/Src/SPI_Device.d ./Core/Src/SPI_Device.o ./Core/Src/SPI_Device.su ./Core/Src/fault_logic.cyclo ./Core/Src/fault_logic.d ./Core/Src/fault_logic.o ./Core/Src/fault_logic.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/performance.cyclo ./Core/Src/performance.d ./Core/Src/performance.o ./Core/Src/performance.su ./Core/Src/sd_logger.cyclo ./Core/Src/sd_logger.d ./Core/Src/sd_logger.o ./Core/Src/sd_logger.su ./Core/Src/stm32h5xx_hal_msp.cyclo ./Core/Src/stm32h5xx_hal_msp.d ./Core/Src/stm32h5xx_hal_msp.o ./Core/Src/stm32h5xx_hal_msp.su ./Core/Src/stm32h5xx_it.cyclo ./Core/Src/stm32h5xx_it.d ./Core/Src/stm32h5xx_it.o ./Core/Src/stm32h5xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32h5xx.cyclo ./Core/Src/system_stm32h5xx.d ./Core/Src/system_stm32h5xx.o ./Core/Src/system_stm32h5xx.su
+	-$(RM) ./Core/Src/ASM330LHGB1.cyclo ./Core/Src/ASM330LHGB1.d ./Core/Src/ASM330LHGB1.o ./Core/Src/ASM330LHGB1.su ./Core/Src/LIS2MDL.cyclo ./Core/Src/LIS2MDL.d ./Core/Src/LIS2MDL.o ./Core/Src/LIS2MDL.su ./Core/Src/LIS3MDL.cyclo ./Core/Src/LIS3MDL.d ./Core/Src/LIS3MDL.o ./Core/Src/LIS3MDL.su ./Core/Src/MS5611.cyclo ./Core/Src/MS5611.d ./Core/Src/MS5611.o ./Core/Src/MS5611.su ./Core/Src/SPI_Device.cyclo ./Core/Src/SPI_Device.d ./Core/Src/SPI_Device.o ./Core/Src/SPI_Device.su ./Core/Src/ZED-F9P-02B.cyclo ./Core/Src/ZED-F9P-02B.d ./Core/Src/ZED-F9P-02B.o ./Core/Src/ZED-F9P-02B.su ./Core/Src/fault_logic.cyclo ./Core/Src/fault_logic.d ./Core/Src/fault_logic.o ./Core/Src/fault_logic.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/performance.cyclo ./Core/Src/performance.d ./Core/Src/performance.o ./Core/Src/performance.su ./Core/Src/sd_logger.cyclo ./Core/Src/sd_logger.d ./Core/Src/sd_logger.o ./Core/Src/sd_logger.su ./Core/Src/stm32h5xx_hal_msp.cyclo ./Core/Src/stm32h5xx_hal_msp.d ./Core/Src/stm32h5xx_hal_msp.o ./Core/Src/stm32h5xx_hal_msp.su ./Core/Src/stm32h5xx_it.cyclo ./Core/Src/stm32h5xx_it.d ./Core/Src/stm32h5xx_it.o ./Core/Src/stm32h5xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32h5xx.cyclo ./Core/Src/system_stm32h5xx.d ./Core/Src/system_stm32h5xx.o ./Core/Src/system_stm32h5xx.su
 
 .PHONY: clean-Core-2f-Src
 

@@ -1,3 +1,2 @@
-../Core/Src/sd_logger.c:147:6:SD_Logger_Init	8	static
-../Core/Src/sd_logger.c:153:6:SD_Logger_PollStop	48	static
-../Core/Src/sd_logger.c:162:6:SD_Logger_Record	176	static
+../Core/Src/sd_logger.c:18:9:write_state_vector_header	16	static
+../Core/Src/sd_logger.c:29:9:write_state_vector	368	static

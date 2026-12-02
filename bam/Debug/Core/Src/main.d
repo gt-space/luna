@@ -73,8 +73,8 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
  /home/spectre/Clones/luna/bam/Drivers/CMSIS_DSP/Include/dsp/support_functions.h \
  /home/spectre/Clones/luna/bam/Drivers/CMSIS_DSP/Include/dsp/quaternion_math_functions.h \
  /home/spectre/Clones/luna/bam/Drivers/CMSIS_DSP/Include/dsp/window_functions.h \
- ../Core/Inc/LIS2MDL.h ../Core/Inc/SPI_Device.h ../Core/Inc/comms.h \
- ../Core/Src/../EKF/Inc/common.h \
+ ../Core/Inc/LIS2MDL.h ../Core/Inc/SPI_Device.h ../Core/Inc/ZED-F9P-02B.h \
+ ../Core/Inc/comms.h ../Core/Src/../EKF/Inc/common.h \
  ../Core/Src/../EKF/Inc/matrix_extensions.h \
  ../Core/Src/../EKF/Inc/common.h \
  ../Core/Src/../EKF/Inc/quaternion_extensions.h \
@@ -106,7 +106,8 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
- /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h
+ /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h \
+ ../Core/Inc/sd_logger.h
 ../Core/Inc/main.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal.h:
 ../Core/Inc/stm32h5xx_hal_conf.h:
@@ -186,6 +187,7 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
 /home/spectre/Clones/luna/bam/Drivers/CMSIS_DSP/Include/dsp/window_functions.h:
 ../Core/Inc/LIS2MDL.h:
 ../Core/Inc/SPI_Device.h:
+../Core/Inc/ZED-F9P-02B.h:
 ../Core/Inc/comms.h:
 ../Core/Src/../EKF/Inc/common.h:
 ../Core/Src/../EKF/Inc/matrix_extensions.h:
@@ -226,3 +228,4 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
 /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h:
+../Core/Inc/sd_logger.h:

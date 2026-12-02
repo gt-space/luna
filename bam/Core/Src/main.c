@@ -25,6 +25,7 @@
 #include "ASM330LHGB1.h"
 #include "LIS2MDL.h"
 #include "SPI_Device.h"
+#include "ZED-F9P-02B.h"
 #include "comms.h"
 
 #include "stdio.h"
@@ -47,6 +48,7 @@
 
 #include "fault_logic.h"
 #include "fatfs.h"
+#include "sd_logger.h"
 
 #ifdef PERF_ANALYSIS
 #include "performance.h"
@@ -62,8 +64,8 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define MESSAGE_SIZE sizeof(reco_message_t)
-#define ADC_NUM_CONVERSIONS 8 // Number of ADC channels in use
-#define ADC_RAW_TO_VOLTAGE 0.0008058608f
+#define ADC_NUM_CONVERSIONS 7 // Number of ADC channels in use
+#define ADC_RAW_TO_VOLTAGE 0.0008056640625f
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -149,6 +151,7 @@ spi_device_t magnetometerSPIactual = {0};
 baro_handle_t baroHandlerActual = {0};
 mag_handler_t magHandlerActual = {0};
 imu_handler_t imuHandlerActual = {0};
+gps_handler_t gpsHandlerActual = {0};
 
 spi_device_t* baroSPI = &barometerSPIactual;
 spi_device_t* imuSPI = &imuSPIactual;
@@ -157,6 +160,7 @@ spi_device_t* magSPI = &magnetometerSPIactual;
 baro_handle_t* baroHandler = &baroHandlerActual;
 mag_handler_t* magHandler = &magHandlerActual;
 imu_handler_t* imuHandler = &imuHandlerActual;
+gps_handler_t* gpsHandler = &gpsHandlerActual;
 
 // Converted temp tells the system once the main EKF has started that we have
 // already have a valid temperature and that you can calculate pressure next
@@ -188,7 +192,7 @@ float32_t dt = 0.005f;
 bool magDRDY = false;
 bool baroDRDY = false;
 
-// Set to true by either launchProcedure() or EKF flashing from FC
+// Set to true by esither launchProcedure() or EKF flashing from FC
 bool resetFilterFlag = false;
 
 // Booleans set when we are ready to get ADC data
@@ -243,6 +247,7 @@ perf_t* perf_data = &perf;
 
 void gather_mag_data(void);
 void gather_baro_data(void);
+void gather_adc_data(void);
 void reset_filter(arm_matrix_instance_f32* xFilter,
 		  	  	  arm_matrix_instance_f32* PFilter,
 				  arm_matrix_instance_f32* QFilter,
@@ -282,6 +287,7 @@ int main(void)
 	baro_handle_t* localBaro = &baroHandlerActual;
 	mag_handler_t* localMag = &magHandlerActual;
 	imu_handler_t* localIMU = &imuHandlerActual;
+	gps_handler_t* localGPS = &gpsHandlerActual;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -323,58 +329,6 @@ int main(void)
   MX_TIM13_Init();
   /* USER CODE BEGIN 2 */
 
-  /* One-shot FAT32 CSV write test. SPI6 and GPIO are initialized above. */
-  MX_FATFS_Init();
-  if (retUSER != 0U)
-  {
-    Error_Handler();
-  }
-
-  FRESULT csvResult = f_mount(&USERFatFS, USERPath, 1U);
-  if ((csvResult != FR_OK) || (USERFatFS.fs_type != FS_FAT32))
-  {
-    Error_Handler();
-  }
-
-  /* CREATE_NEW preserves an existing file; remove/rename it before rebooting
-     if you want this test to create it again. */
-  csvResult = f_open(&USERFile, "0:/BAMTEST.CSV", FA_WRITE | FA_CREATE_ALWAYS);
-  if (csvResult != FR_OK && csvResult != FR_EXIST)
-  {
-    Error_Handler();
-  }
-
-  static const char csvHeader[] = "Timestep,Bread Count\r\n";
-  static const char csvRow1[] = "1,100\r\n";
-  static const char csvRow2[] = "2,256\r\n";
-  UINT csvBytesWritten = 0U;
-
-  csvResult = f_write(&USERFile, csvHeader, sizeof(csvHeader) - 1U, &csvBytesWritten);
-  if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvHeader) - 1U))
-  {
-    (void)f_close(&USERFile);
-    Error_Handler();
-  }
-
-  csvResult = f_write(&USERFile, csvRow1, sizeof(csvRow1) - 1U, &csvBytesWritten);
-  if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow1) - 1U))
-  {
-    (void)f_close(&USERFile);
-    Error_Handler();
-  }
-
-  csvResult = f_write(&USERFile, csvRow2, sizeof(csvRow2) - 1U, &csvBytesWritten);
-  if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow2) - 1U))
-  {
-    (void)f_close(&USERFile);
-    Error_Handler();
-  }
-
-  if (f_close(&USERFile) != FR_OK)
-  {
-    Error_Handler();
-  }
-
   /*
     * Used to initialize performance analysis library. When PERF_ANALYSIS
     * is not defined, all macros, indicated by the prefix PERF, expand to nothing.
@@ -403,6 +357,64 @@ int main(void)
    // with the ADC
    HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
 
+   // Initialize the filesystem
+
+   /* One-shot FAT32 CSV write test. SPI6 and GPIO are initialized above. */
+   MX_FATFS_Init();
+   if (retUSER != 0U)
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_INIT_ERROR;
+	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_INIT_ERROR;
+   }
+
+   FRESULT csvResult = f_mount(&USERFatFS, USERPath, 1U);
+   if ((csvResult != FR_OK) || (USERFatFS.fs_type != FS_FAT32))
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_MOUNT_ERROR;
+	   doubleBuffReco[sendIdx].status =  (float32_t) FATFS_MOUNT_ERROR;
+   }
+
+   /* CREATE_NEW preserves an existing file; remove/rename it before rebooting
+      if you want this test to create it again. */
+   csvResult = f_open(&USERFile, "0:/BAMTEST.CSV", FA_WRITE | FA_CREATE_ALWAYS);
+   if (csvResult != FR_OK && csvResult != FR_EXIST)
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
+	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
+   }
+
+   static const char csvHeader[] = "Timestep,Bread Count\r\n";
+   static const char csvRow1[] = "1,100\r\n";
+   static const char csvRow2[] = "2,256\r\n";
+   UINT csvBytesWritten = 0U;
+
+   csvResult = f_write(&USERFile, csvHeader, sizeof(csvHeader) - 1U, &csvBytesWritten);
+   if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvHeader) - 1U))
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+   }
+
+   csvResult = f_write(&USERFile, csvRow1, sizeof(csvRow1) - 1U, &csvBytesWritten);
+   if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow1) - 1U))
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+   }
+
+   csvResult = f_write(&USERFile, csvRow2, sizeof(csvRow2) - 1U, &csvBytesWritten);
+   if ((csvResult != FR_OK) || (csvBytesWritten != sizeof(csvRow2) - 1U))
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+   }
+
+   if (f_close(&USERFile) != FR_OK)
+   {
+	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+   }
+
    // Initialize SPI Device Wrapper Libraries
    baroSPI->hspi = &hspi1;
    baroSPI->GPIO_Port = nCS_BARO_A_GPIO_Port;
@@ -429,6 +441,30 @@ int main(void)
    baroHandler->tempAccuracy = LOWEST_TEMP;
    baroHandler->convertTime = LOWEST_TIME;
    initBarometer(baroSPI, baroHandler);
+
+   // Initialize the GPS
+   GPS_Init(&hi2c1, gpsHandler);
+   GPS_Status status;
+
+   // Attempt to get a GPS fix. Should attempt to get a fix for once a second 100 times
+   bool gotFix = false;
+   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
+   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
+
+   for (int i = 0; i < 1; i++) {
+
+	   if ((status = extract_gps_data(gpsHandler)) == GPS_DATA_VALID) {
+		   gotFix = true;
+		   break;
+	   }
+
+	   HAL_Delay(1000);
+   }
+
+   if (gotFix) {
+	   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
+	   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
+   }
 
    // Seed the dT and TEMP values such that we can start
    // the asynchronous barometer reading process
@@ -520,8 +556,25 @@ int main(void)
    	 #endif
 
    	 // Update Booleans for FMF
-   	 bool update_gps_fmf = fcData[writeIdx].valid;
+   	 bool update_gps_fmf = false;
    	 bool update_baro_fmf = atomic_load(&baroEventCount);
+
+   	 // Open flight log file
+
+     /* CREATE_NEW preserves an existing file; remove/rename it before rebooting
+        if you want this test to create it again. */
+     csvResult = f_open(&USERFile, "0:/BAM_FLIGHT_DATA.CSV", FA_WRITE | FA_CREATE_ALWAYS);
+     if (csvResult != FR_OK && csvResult != FR_EXIST)
+     {
+  	   doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
+  	   doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
+     }
+
+     if (csvResult == FR_OK && write_state_vector_header() != FR_OK)
+     {
+       doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+       doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+     }
 
    	// Variables that measure how much time we have had a negative downwards velocity
    	uint32_t drougeAltStart = UINT32_MAX; // EKF Drouge
@@ -546,9 +599,9 @@ int main(void)
    	HAL_TIM_Base_Start(&htim8);
 
    	// Start up the DMA transcation which communicates with FC
-
     uint32_t lastTime = 0;
     float32_t lastAltitude = 0.0f;
+    uint32_t gpsTime = get_system_time();
 
    	#ifdef PERF_ANALYSIS
    	volatile uint32_t times[2];
@@ -579,15 +632,41 @@ int main(void)
 	      }
 
 	      // If magnetometer data is ready, gather it.
+		  bool magValid = false;
 	      if (magDRDY) {
 	      	gather_mag_data();
 	      	magDRDY = false;
+	      	magValid = true;
 	      }
-
 	      // If barometer data is ready, gather it.
+		 bool baroValid = false;
 	      if (baroDRDY) {
 	      	gather_baro_data();
 	      	baroDRDY = false;
+	      	baroValid = true;
+	      }
+
+	      if (adcDRDY) {
+	      	gather_adc_data();
+	      	adcDRDY = false;
+	      }
+
+	      // Get GPS Data if its ready
+	      // Check if interval to maintain 20 Hz. (1/20 Hz = 50 ms)
+	      bool gpsValid = false;
+	      if (get_system_time() - gpsTime > 50) {
+	    	  PERF_START(3);
+	    	  if (extract_gps_data(gpsHandler) == GPS_DATA_VALID) {
+		    	  gpsTime = get_system_time();
+				   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
+				   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
+		    	  gpsValid = true;
+	    	  } else {
+	    		   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
+	    		   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
+
+	    	  }
+	    	  PERF_END(PERF_GATHER_GPS, 3);
 	      }
 
 	      // If the resetFilterFlag is set, reset the filter
@@ -597,16 +676,16 @@ int main(void)
 	      }
 
 	      // Used to determine whether to update the fading memory filter
-	  	update_gps_fmf = fcData[writeIdx].valid;
-	  	update_baro_fmf = atomic_load(&baroEventCount);
+		  update_gps_fmf = gpsValid;
+		  update_baro_fmf = atomic_load(&baroEventCount);
 
 	      // Check for faults and solve existing faults on all recovery drivers
 	      check_fault_pins(get_system_time(), &doubleBuffReco[writeIdx]);
 
 	      // Get data from IMU
-	      PERF_START(3);
+	      PERF_START(4);
 	      getIMUData(imuSPI, imuHandler, doubleBuffReco[writeIdx].angularRate, doubleBuffReco[writeIdx].linAccel);
-	      PERF_END(PERF_GATHER_IMU, 3);
+	      PERF_END(PERF_GATHER_IMU, 4);
 
 	      // Magnetomer Data copied over for the filter
 	      memcpy(doubleBuffReco[writeIdx].magData, magDataStaging, 3*sizeof(float32_t));
@@ -618,7 +697,12 @@ int main(void)
 	      doubleBuffReco[writeIdx].temperature = baroHandler->temperature; // Due to it simply writing a word it is atomic
 
 	      // GPS Data for filter
-	      memcpy(llaBuff, fcData[writeIdx].gpsLLA, 3*sizeof(float32_t));
+	      llaBuff[0] = gpsHandler->longitude;
+	      llaBuff[1] = gpsHandler->latitude;
+	      llaBuff[2] = gpsHandler->altitude;
+	      doubleBuffReco[writeIdx].gpsData[0] = gpsHandler->longitude;
+	      doubleBuffReco[writeIdx].gpsData[1] = gpsHandler->latitude;
+	      doubleBuffReco[writeIdx].gpsData[2] = gpsHandler->altitude;
 
 	      // Initialize the measurement matrices
 	      arm_mat_init_f32(&aMeas, 3, 1, doubleBuffReco[writeIdx].linAccel);
@@ -631,7 +715,7 @@ int main(void)
 	      		   &R, &Rq, Rb, &aMeas,
 	  			   &wMeas, &llaMeas, &magMeas,
 	  			   doubleBuffReco[writeIdx].pressure, &magI, we, dt, &xPlus,
-	  			   &PPlus, xPlusData, PPlusData, &fcData[writeIdx], &fallbackDR, numIterations PERF_PASS);
+	  			   &PPlus, xPlusData, PPlusData, &gpsValid, &fallbackDR, numIterations PERF_PASS);
 
 	      // Log to FC whether EKF has blown up (is atomic due to it being a byte write)
 	      doubleBuffReco[writeIdx].blewUp = fallbackDR;
@@ -669,10 +753,10 @@ int main(void)
 
 	      }
 
-	      PERF_START(2);
+	      PERF_START(5);
 	      // Takes in a pressure and returns an altitude
 	      float32_t baroAlt = pressure_altimeter_corrected(doubleBuffReco[writeIdx].pressure);
-	      PERF_END(PERF_P2ALT, 2);
+	      PERF_END(PERF_P2ALT, 5);
 
 	      if (launched) {
 	      	// Use the second order filter in flight
@@ -712,9 +796,9 @@ int main(void)
 
 	      // Set the current state to the previous state
 	      copy_mat_f32(&xPlus, &xPrev);
-	      PERF_START(5);
+	      PERF_START(6);
 	      copy_mat_f32(&PPlus, &PPrev);
-	      PERF_END(PERF_21x21_MEMCPY, 5);
+	      PERF_END(PERF_21x21_MEMCPY, 6);
 	      memcpy(&doubleBuffReco[writeIdx], xPrev.pData, 22*sizeof(float32_t));
 
 	      // Switch the sending and writing buffer for RECO-FC commnication.
@@ -723,16 +807,26 @@ int main(void)
 	      atomic_fetch_xor(&sendIdx, 1);
 	      __enable_irq();
 
+	      PERF_START(9);
+		  csvResult = write_state_vector(&doubleBuffReco[sendIdx], get_system_time(),
+										 launched, baroValid, magValid, gpsValid);
+	      PERF_END(PERF_WRITE_STATE_VECTOR, 9);
+
+
+		  if (csvResult != FR_OK) {
+			doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
+			doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
+		  }
+
+	      // Iteration Number Increment
+	  	  numIterations++;
+
 	      // Ensure that at least dt seconds have occured
 	  	#ifndef PERF_ANALYSIS
 	      while ((get_precise_time() - iterationStartTime) < (uint32_t) (dt * 10000)) {
 	        continue;   // Skip entire loop until delay expires
 	      }
 	  	#endif
-
-	      // Iteration Number Increment
-	  	  numIterations++;
-
 
 	      PERF_END(PERF_MAIN_LOOP, 1);
 
@@ -972,7 +1066,7 @@ static void MX_I2C1_Init(void)
 
   /* USER CODE END I2C1_Init 1 */
   hi2c1.Instance = I2C1;
-  hi2c1.Init.Timing = 0x60808CD3;
+  hi2c1.Init.Timing = 0x70C81026;
   hi2c1.Init.OwnAddress1 = 0;
   hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
   hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
@@ -1790,6 +1884,41 @@ void gather_baro_data(void) {
 
 	}
 	PERF_END(PERF_GATHER_BARO, 1);
+}
+
+void gather_adc_data(void) {
+	// The mapping between the index, the channel number of ADC 2, and the pin name
+	// in STM32CubeIDE, and the pin name in Altium.
+	// idx = 0: Channel 0: VREF_CH2_DR1 : VREF-FB2-A
+	// idx = 1: Channel 1: SNS_2 		: SNS-2
+	// idx = 2: Channel 5: VREF_CH1_DR2	: VREF-FB2-B
+	// idx = 3: Channel 8: VSNS_3V3		: VSNS-3V3
+	// idx = 4: Channel 9: VREF_CH2_DR2	: VREF-FB2-B
+	// idx = 5: Channel 13: VSNS_24V	: VSNS-24V
+	// idx = 6: Channel 14: SNS_1		: SNS-1
+	// idx = 7: Channel 15: VREF_CH1_DR1: VREF-FB1-A
+
+	// doubleBuffReco[writeIdx].v_rail_3v3 = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[0] * 3.0f / 2.0f;
+	doubleBuffReco[writeIdx].isns_stm32_filt = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[1] / 10.0;
+	doubleBuffReco[writeIdx].isns_imua_filt = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[2] / 2200.0f;
+	doubleBuffReco[writeIdx].isns_baroa_filt   = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[3] / 1000;
+	doubleBuffReco[writeIdx].isns_maga_filt = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[4] / 7500;
+	doubleBuffReco[writeIdx].v_rail_5v   = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[5] * 2;
+	doubleBuffReco[writeIdx].v_rail_12v = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[6] * 5;
+
+	//  Debugging for GUI
+//		printf("Time: %d\n", get_system_time() / 1000);
+//		printf("Write Idx: %d\n", (uint8_t) writeIdx);
+//		printf("24V Rail: %f V\n", doubleBuffReco[writeIdx].v_rail_24v);
+//		printf("3V3 Rail: %f V\n", doubleBuffReco[writeIdx].v_rail_3v3);
+
+	// By toggling the SEL pins, we can now measure the current on the other channel.
+	// SEL = LOW, measure current on channel 1. SEL = HIGH, measure current on channel 2
+	// 1 and 2 refer to particular recovery driver.
+
+	// RECO Microcontroller A: Driver A
+	// RECO Microcontroller B: Driver B and D
+	// RECO Microcontroller C: Driver C E
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {

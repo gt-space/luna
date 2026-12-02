@@ -1,0 +1,16 @@
+../Core/Src/main.c:850:6:SystemClock_Config	128	static,ignoring_inline_asm
+../Core/Src/main.c:1771:6:print_bytes_binary	32	static
+../Core/Src/main.c:1783:6:reset_filter	32	static
+../Core/Src/main.c:1816:6:launch_procedure	32	static
+../Core/Src/main.c:1850:6:gather_mag_data	8	static,ignoring_inline_asm
+../Core/Src/main.c:1862:6:gather_baro_data	24	static,ignoring_inline_asm
+../Core/Src/main.c:1889:6:gather_adc_data	16	static
+../Core/Src/main.c:283:5:main	320	static,ignoring_inline_asm
+../Core/Src/main.c:1924:6:HAL_TIM_PeriodElapsedCallback	20	static,ignoring_inline_asm
+../Core/Src/main.c:1974:6:HAL_UART_TxCpltCallback	0	static
+../Core/Src/main.c:1978:6:HAL_UART_RxCpltCallback	0	static
+../Core/Src/main.c:1982:6:HAL_ADC_ConvCpltCallback	0	static
+../Core/Src/main.c:2009:10:get_system_time	0	static
+../Core/Src/main.c:2034:10:get_precise_time	0	static
+../Core/Src/main.c:2071:6:delay	4	static
+../Core/Src/main.c:2120:6:Error_Handler	0	static,ignoring_inline_asm

@@ -1,0 +1,9 @@
+../FATFS/Target/user_diskio_spi.c:188:5:rcvr_datablock	48	static
+../FATFS/Target/user_diskio_spi.c:244:13:send_cmd	48	static
+../FATFS/Target/user_diskio_spi.c:80:6:SPI_Timer_On	8	static
+../FATFS/Target/user_diskio_spi.c:85:9:SPI_Timer_Status	8	static
+../FATFS/Target/user_diskio_spi.c:304:16:USER_SPI_initialize	72	static
+../FATFS/Target/user_diskio_spi.c:367:16:USER_SPI_status	0	static
+../FATFS/Target/user_diskio_spi.c:381:16:USER_SPI_read	72	static
+../FATFS/Target/user_diskio_spi.c:422:16:USER_SPI_write	72	static
+../FATFS/Target/user_diskio_spi.c:469:16:USER_SPI_ioctl	64	static

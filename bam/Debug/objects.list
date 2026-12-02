@@ -354,6 +354,7 @@
 "./Core/Src/LIS3MDL.o"
 "./Core/Src/MS5611.o"
 "./Core/Src/SPI_Device.o"
+"./Core/Src/ZED-F9P-02B.o"
 "./Core/Src/fault_logic.o"
 "./Core/Src/main.o"
 "./Core/Src/performance.o"

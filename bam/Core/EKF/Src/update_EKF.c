@@ -155,7 +155,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 				arm_matrix_instance_f32* Pplus,
 				float32_t xPlusBuff[22*1],
 				float32_t PPlusBuff[21*21],
-				fc_message_t* fcData,
+				bool* gpsValid,
 				bool* fallbackDR,
 				uint32_t numIterations
 				PERF_ARG) {
@@ -215,13 +215,12 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 	new_gps_measurement = true;
 	#else
 	new_baro_measurement = atomic_load(&baroEventCount);
-	new_gps_measurement = fcData->valid;
+	new_gps_measurement = *gpsValid;
 	#endif
 
 	if (new_gps_measurement) {
 
 		// fcData->body.valid
-		fcData->valid = false;
 		update_GPS(xPlus, Pplus, H, R, llaMeas,
 				   &xPlusGPS, &PplusGPS, xPlusGPSData, PplusGPSData PERF_PASS);
 
