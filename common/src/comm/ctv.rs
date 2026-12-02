@@ -280,7 +280,7 @@ pub struct CtvGainSet {
     pub apex_m: f32,
     /// The end of its gain schedule, s.
     pub schedule_end_s: f32,
-    /// The controller and the hopper commit the gains came from.
+    /// Identity of the verified gain tables.
     pub gains: String,
 }
 
@@ -328,8 +328,7 @@ pub struct CtvStatus {
     /// The controller and the hopper commit its gains came from, for example
     /// "lqr_ctv_tuning @ 38b9708".
     pub gains: String,
-    /// Every gain schedule the flight computer can fly, in the order it was
-    /// given them; `gain_set` is the one a start flies.
+    /// Every gain schedule the flight computer can fly, ordered by apex.
     #[serde(default)]
     pub gain_sets: Vec<CtvGainSet>,
     /// Index into `gain_sets` of the schedule a start flies.
@@ -350,7 +349,7 @@ pub struct CtvStatus {
 }
 
 /// What the operator can ask of the CTV from the GUI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CtvOperatorCommand {
     /// Arm the engine controller: it gets output authority.
@@ -375,4 +374,11 @@ pub enum CtvOperatorCommand {
     /// flight logic idle, or landed after a flight); refused armed, in flight
     /// and safed. JSON: `{"select_gains": 1}`.
     SelectGains(u8),
+    /// Start only with the gain set shown in the operator's confirmation.
+    StartHop {
+        /// The selected schedule's name.
+        name: String,
+        /// The selected schedule's gain table identity from CTV telemetry.
+        gains: String,
+    },
 }

@@ -266,6 +266,11 @@ test.describe('hop selection', () => {
     }
   });
 
+  test('idle flight logic cannot change hops while the EC is armed', () => {
+    const idle = status({ mode: 'Idle', ec_state: 'Armed' });
+    expect(hopSelectReason(1, idle, live)).toContain('Disarm the engine controller');
+  });
+
   test('not in flight, armed or safed, nor the one already selected', () => {
     for (const mode of ['Flight', 'AbortLand', 'Armed', 'Safed', 'Off'] as const) {
       expect(hopSelectReason(1, status({ mode, gain_sets: sets, gain_set: 0 }), live)).toBeDefined();

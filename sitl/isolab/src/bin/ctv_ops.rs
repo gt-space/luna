@@ -165,16 +165,17 @@ struct Operator {
 }
 
 impl Operator {
-    async fn command(&self, name: &str) -> Result<()> {
-        println!("OPS: operator command {name}");
+    async fn command(&self, command: impl Into<serde_json::Value>) -> Result<()> {
+        let command = command.into();
+        println!("OPS: operator command {command}");
 
         self.http
             .post(format!("{}/operator/ctv-command", self.base))
-            .json(&json!({ "command": name }))
+            .json(&json!({ "command": command }))
             .send()
             .await?
             .error_for_status()
-            .with_context(|| format!("servo refused the {name} command"))?;
+            .with_context(|| format!("servo refused the {command} command"))?;
 
         Ok(())
     }
@@ -395,7 +396,7 @@ async fn run() -> Result<i32> {
         )
         .await?;
 
-        until(
+        let ready = until(
             &mut socket,
             Duration::from_secs(10),
             "can_start",
@@ -404,7 +405,11 @@ async fn run() -> Result<i32> {
         )
         .await?;
 
-        operator.command("start_flight").await?;
+        if let Some(hop) = ready.gain_sets.get(usize::from(ready.gain_set)) {
+            operator.command(json!({ "start_hop": { "name": hop.name, "gains": hop.gains } })).await?;
+        } else {
+            operator.command("start_flight").await?;
+        }
     } else {
         operator.run_sequence().await?;
     }

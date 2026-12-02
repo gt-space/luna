@@ -19,6 +19,7 @@ import {
   selectTelemetrySource,
   sendCtvCommand,
   sendCtvGainSelection,
+  sendCtvStartHop,
   serverIp,
 } from "../comm";
 import {
@@ -97,6 +98,8 @@ const [haveStatus, setHaveStatus] = createSignal(false);
 const [log, setLog] = createSignal<LogEntry[]>([]);
 const [lastCommand, setLastCommand] = createSignal<CommandRecord | null>(null);
 const [confirming, setConfirming] = createSignal<CtvOperatorCommand | null>(null);
+const [confirmedHop, setConfirmedHop] = createSignal<{ name: string, gains: string } | null>(null);
+const [hopRequest, setHopRequest] = createSignal<{ index: number, label: string } | null>(null);
 const [now, setNow] = createSignal(Date.now());
 // missed control periods at first sight, and when they last went up
 const [missedBaseline, setMissedBaseline] = createSignal<number | null>(null);
@@ -222,15 +225,31 @@ createEffect(() => {
   const available = [flow().primary, ...flow().secondary, flow().terminate].some(
     (spec) => spec !== null && spec.command === pending && spec.disabledReason === undefined,
   );
-  if (!available) cancelConfirm();
+  const hop = confirmedHop();
+  const selected = selectedHop();
+  if (!available || armOrStartBlocked(pending)
+      || (hop !== null && (hop.name !== selected?.name || hop.gains !== selected?.gains))) {
+    cancelConfirm();
+  }
 });
+
+function selectedHop() {
+  return ctv().gain_sets?.[ctv().gain_set ?? 0];
+}
+
+function armOrStartBlocked(command: CtvOperatorCommand) {
+  return hopRequest() !== null && (command === "arm_ec" || command === "start_flight");
+}
 
 function cancelConfirm() {
   clearTimeout(confirmTimer);
   setConfirming(null);
+  setConfirmedHop(null);
 }
 
 async function runCommand(command: CtvOperatorCommand) {
+  if (armOrStartBlocked(command)) return;
+  const hop = confirmedHop();
   cancelConfirm();
   const ip = serverIp() as string;
   const id = commandCounter++;
@@ -239,7 +258,9 @@ async function runCommand(command: CtvOperatorCommand) {
   setLastCommand({ id, command, state: "pending", detail: "Sending to Servo..." });
   addLog("operator", `Sent: ${label}`, isFlying(ctv().mode) ? ctv().mission_time_s : null);
 
-  const result = await sendCtvCommand(ip, command);
+  const result = command === "start_flight" && hop !== null
+    ? await sendCtvStartHop(ip, hop)
+    : await sendCtvCommand(ip, command);
   if (!result.ok) {
     setLastCommand({ id, command, state: "failed", detail: result.error ?? "Servo refused the command." });
     addLog("operator", `FAILED: ${label}: ${result.error ?? "refused"}`);
@@ -263,11 +284,13 @@ async function runCommand(command: CtvOperatorCommand) {
 }
 
 function onAction(spec: ActionSpec) {
-  if (spec.disabledReason !== undefined) return;
+  if (spec.disabledReason !== undefined || armOrStartBlocked(spec.command)) return;
   if (CONFIRMED_COMMANDS.includes(spec.command)) {
     clearTimeout(confirmTimer);
+    const hop = spec.command === "start_flight" ? selectedHop() : undefined;
+    setConfirmedHop(hop ? { name: hop.name, gains: hop.gains } : null);
     setConfirming(spec.command);
-    confirmTimer = setTimeout(() => setConfirming(null), CONFIRM_WINDOW_MS);
+    confirmTimer = setTimeout(cancelConfirm, CONFIRM_WINDOW_MS);
     return;
   }
   runCommand(spec.command);
@@ -276,7 +299,7 @@ function onAction(spec: ActionSpec) {
 type Tone = "primary" | "secondary" | "danger" | "caution";
 
 function ActionButton(props: { spec: ActionSpec, tone: Tone, big?: boolean, testId: string }) {
-  const disabled = () => props.spec.disabledReason !== undefined;
+  const disabled = () => props.spec.disabledReason !== undefined || armOrStartBlocked(props.spec.command);
   const asking = () => confirming() === props.spec.command;
 
   return (
@@ -298,9 +321,10 @@ function ActionButton(props: { spec: ActionSpec, tone: Tone, big?: boolean, test
           <button
             data-testid={`${props.testId}-confirm`}
             class={`ctv-button ctv-button-${props.tone}${props.big ? " ctv-button-big" : ""} ctv-button-confirm`}
+            disabled={disabled()}
             onClick={() => runCommand(props.spec.command)}
           >
-            Confirm: {props.spec.label}
+            Confirm: {props.spec.label}{confirmedHop() ? ` (${confirmedHop()!.name})` : ""}
           </button>
           <button class="ctv-button ctv-button-secondary" onClick={cancelConfirm}>
             Cancel
@@ -378,9 +402,6 @@ function Checklist() {
     </div>
   );
 }
-
-// A hop selection that was sent and not yet seen in the status.
-const [hopRequest, setHopRequest] = createSignal<{ index: number, label: string } | null>(null);
 
 createEffect(() => {
   const request = hopRequest();

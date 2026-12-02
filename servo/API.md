@@ -27,13 +27,19 @@ Request body (`Content-Type: application/json`):
 | `clear_safing` | Clear the EC's safing latch.                                               |
 | `reinit_nav`   | Throw the navigation filter away and level it again. Pad only: refused in flight. |
 
-A command with data is an object instead of a name. One so far:
+A command with data is an object instead of a name.
 
 ```json
 { "command": { "select_gains": 1 } }
 ```
 
-`select_gains` flies the gain schedule at that index of the status's `gain_sets` (one per hop: the flight computer's `--gnc-gains` folders, in the order given) from the next start. The flight computer takes it only on the ground with nothing latched: the flight logic idle, or landed after a flight. Armed, flying and safed refuse it, and the refusal shows in the status's `last_event`. The status's `gain_set` says which one is selected.
+`select_gains` selects the schedule at that index of the status's `gain_sets` array, which is ordered by apex. The FC accepts it in Idle or Landed with a fresh Disarmed EC status and no Arm or Start in progress. The status's `gain_set` says which one is selected.
+
+```json
+{ "command": { "start_hop": { "name": "1m", "gains": "<copy from gain_sets>" } } }
+```
+
+`start_hop` takes the selected set's `name` and `gains` identity from the operator's confirmation. The FC verifies both at Start. A refusal shows in `last_event`.
 
 Responses:
 

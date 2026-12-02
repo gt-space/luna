@@ -253,6 +253,7 @@ pub(crate) struct FcLink {
     pending: Option<Pending>,
     queue: VecDeque<Request>,
     status: Option<Status>,
+    last_status_at: Option<Duration>,
     last_hello_rejection: Option<Reason>,
     events: Vec<Event>,
 }
@@ -277,6 +278,7 @@ impl FcLink {
             pending: None,
             queue: VecDeque::new(),
             status: None,
+            last_status_at: None,
             last_hello_rejection: None,
             events: Vec::new(),
         }
@@ -548,11 +550,13 @@ impl FcLink {
             }
         }
         self.status = Some(status);
+        self.last_status_at = self.connected.then_some(now);
     }
 
     /// Closes the session and reports anything that can no longer be sent.
     fn drop_session(&mut self, event: Event, now: Duration) {
         self.connected = false;
+        self.last_status_at = None;
         self.next_hello = now;
         self.events.push(event);
 
@@ -606,6 +610,7 @@ pub(crate) fn wire_demand(demand: &ActuatorDemand) -> Demand {
 pub(crate) struct LinkSnapshot {
     pub connected: bool,
     pub status: Option<Status>,
+    pub status_at: Option<Instant>,
     /// Longest gap between demand sends since the last
     /// [`EcLinkHandle::take_max_demand_gap`]
     pub max_demand_gap: Duration,
@@ -808,6 +813,7 @@ fn run(
         *shared = LinkSnapshot {
             connected: link.connected(),
             status: link.status().copied(),
+            status_at: link.last_status_at.map(|at| start + at),
             max_demand_gap,
         };
         drop(shared);

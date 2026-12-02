@@ -1069,6 +1069,10 @@ fn handle_ctv_command(
             Some(guidance) => guidance.request(guidance::Request::Start),
             None => eprintln!("CTV start refused: the flight logic is not running (--gnc-gains)."),
         },
+        Command::StartHop { name, gains } => match guidance {
+            Some(guidance) => guidance.request(guidance::Request::StartHop { name, gains }),
+            None => eprintln!("CTV start refused: the flight logic is not running (--gnc-gains)."),
+        },
         Command::AbortLand => abort_ctv(link, guidance),
         Command::ReinitNav => {
             // the controller flies on this estimate: not while it is flying
@@ -1089,7 +1093,15 @@ fn handle_ctv_command(
         }
         // which hop the next start flies; the flight logic refuses it unless idle or landed
         Command::SelectGains(index) => match guidance {
-            Some(guidance) => guidance.request(guidance::Request::SelectGains(index)),
+            Some(guidance) => {
+                let ec_disarmed = link.is_some_and(|link| {
+                    let snapshot = link.snapshot();
+                    snapshot.connected
+                        && snapshot.status.is_some_and(|status| status.ec_state == EcState::Disarmed)
+                        && snapshot.status_at.is_some_and(|at| at.elapsed() <= Duration::from_millis(50))
+                });
+                guidance.request(guidance::Request::SelectGains { index, ec_disarmed });
+            }
             None => eprintln!("CTV gain selection refused: the flight logic is not running (--gnc-gains)."),
         },
     }

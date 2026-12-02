@@ -52,10 +52,12 @@ use crate::{
 pub const PERIOD: Duration = Duration::from_millis(10);
 
 /// Something the operator asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// `Ctv.start_flight`: arm from the current estimate and start the clock.
     Start,
+    /// Start only with the gain set the operator confirmed.
+    StartHop { name: String, gains: String },
     /// An abort while flying: land.
     Abort,
     /// A terminate: safe the EC.
@@ -68,13 +70,18 @@ pub enum Request {
     Rearm,
     /// Fly the gain set at this index from the next start. Only idle or
     /// landed; refused (with a line in the event log) otherwise.
-    SelectGains(u8),
+    SelectGains { index: u8, ec_disarmed: bool },
     /// Keep the EC's demand stream alive with the safe demand while on the
     /// ground (`true`), or stop (`false`). An EC can only be armed while
     /// demands are flowing, and it safes within 30 ms of the last one, so the
     /// arm has to be preceded by a stream and followed by one until the flight
     /// starts.
     Keepalive(bool),
+}
+
+enum StartRequest {
+    Any,
+    Hop { name: String, gains: String },
 }
 
 /// What to configure it with.
@@ -264,6 +271,7 @@ pub struct GainSet {
     pub controller: CtvLqrController,
     /// The controller and the hopper commit, from `gains.json`.
     pub label: String,
+    table_sha256: String,
 }
 
 impl GainSet {
@@ -287,7 +295,7 @@ pub struct Guidance {
     gnc: Gnc,
     allocation: Allocation,
     schedule: Periodic,
-    start_requested: bool,
+    start_requested: Option<StartRequest>,
     was_commanding: bool,
     /// Missed periods already reported in a log line.
     reported_missed: u64,
@@ -371,6 +379,7 @@ impl Guidance {
                     name,
                     controller,
                     label: format!("{} @ {}", manifest.controller, manifest.git_commit),
+                    table_sha256: manifest.table_sha256,
                 });
             }
         }
@@ -434,7 +443,7 @@ impl Guidance {
             gnc,
             allocation,
             schedule: Periodic::new(PERIOD, now),
-            start_requested: false,
+            start_requested: None,
             was_commanding: false,
             reported_missed: 0,
             sets: Vec::new(),
@@ -494,7 +503,12 @@ impl Guidance {
     /// An operator request. It takes effect on the next due tick.
     pub fn request(&mut self, request: Request) {
         match request {
-            Request::Start => self.start_requested = true,
+            Request::Start => {
+                self.start_requested.get_or_insert(StartRequest::Any);
+            }
+            Request::StartHop { name, gains } => {
+                self.start_requested = Some(StartRequest::Hop { name, gains });
+            }
             Request::Abort => {
                 if self.gnc.mode().flying() {
                     self.gnc.abort_land();
@@ -504,7 +518,15 @@ impl Guidance {
             Request::Reset => self.gnc.reset(),
             Request::Rearm => self.gnc.reset_after_landing(),
             Request::Keepalive(on) => self.keepalive = on,
-            Request::SelectGains(index) => self.select_gains(usize::from(index)),
+            Request::SelectGains { index, ec_disarmed } => {
+                if ec_disarmed && !self.keepalive && self.start_requested.is_none() {
+                    self.select_gains(usize::from(index));
+                } else {
+                    self.last_event =
+                        "GNC: gain selection refused: disarm the EC before changing hops".into();
+                    println!("{}", self.last_event);
+                }
+            }
         }
     }
 
@@ -563,9 +585,14 @@ impl Guidance {
             self.reported_missed = self.schedule.missed;
         }
 
-        if self.start_requested {
-            self.start_requested = false;
-            self.start(now, nav.as_ref(), ec, &mut log);
+        match self.start_requested.take() {
+            Some(StartRequest::Hop { name, gains })
+                if !self.sets.get(self.active).is_some_and(|set| set.name == name && set.table_sha256 == gains) =>
+            {
+                log.push(format!("GNC: start refused: selected gains no longer match {name}"));
+            }
+            Some(_) => self.start(now, nav.as_ref(), ec, &mut log),
+            None => {}
         }
 
         let input = nav.map(|estimate| (estimate, Duration::ZERO));
@@ -746,7 +773,7 @@ impl Guidance {
                     name: s.name.clone(),
                     apex_m: s.controller.apex_m() as f32,
                     schedule_end_s: s.controller.schedule_end() as f32,
-                    gains: s.label.clone(),
+                    gains: s.table_sha256.clone(),
                 })
                 .collect(),
             gain_set: u8::try_from(self.active).unwrap_or(u8::MAX),
@@ -1340,6 +1367,7 @@ mod tests {
             name: name.to_string(),
             controller: hop(apex, end),
             label: "lqr_ctv_tuning @ abc1234".to_string(),
+            table_sha256: format!("{name}-tables"),
         };
 
         Guidance::with_sets(
@@ -1411,6 +1439,7 @@ mod tests {
             name: name.to_string(),
             controller: hop(apex, end),
             label: "lqr_ctv_tuning @ abc1234".to_string(),
+            table_sha256: format!("{name}-tables"),
         };
         let g = Guidance::with_sets(
             GncConfig::default(),
@@ -1450,7 +1479,7 @@ mod tests {
         let mut g = hops(t0);
         let world = outside(Ok(nav(0.0)), true);
 
-        g.request(Request::SelectGains(1));
+        g.request(Request::SelectGains { index: 1, ec_disarmed: true });
 
         let status = g.status(&world);
 
@@ -1461,7 +1490,10 @@ mod tests {
         assert!(status.last_event.contains("gains 1m selected"), "{}", status.last_event);
         assert!(status.can_start, "a selection leaves it ready to start");
 
-        g.request(Request::Start);
+        g.request(Request::StartHop {
+            name: "1m".into(),
+            gains: "1m-tables".into(),
+        });
         g.step(ms(t0, 10), Some(nav(0.0)), EC_OK);
 
         assert_eq!(g.mode(), Mode::Flight);
@@ -1476,7 +1508,7 @@ mod tests {
 
         g.request(Request::Start);
         g.step(ms(t0, 10), Some(nav(0.0)), EC_OK);
-        g.request(Request::SelectGains(2));
+        g.request(Request::SelectGains { index: 2, ec_disarmed: true });
         g.step(ms(t0, 20), Some(nav(0.5)), EC_OK);
 
         let status = g.status(&world);
@@ -1489,6 +1521,42 @@ mod tests {
     }
 
     #[test]
+    fn a_hop_cannot_change_after_arming_has_started() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+        g.request(Request::SelectGains { index: 1, ec_disarmed: false });
+        assert_eq!(g.active_gains(), Some((0, "4m")));
+        g.request(Request::Keepalive(true));
+        g.request(Request::SelectGains { index: 1, ec_disarmed: true });
+        assert_eq!(g.active_gains(), Some((0, "4m")));
+    }
+
+    #[test]
+    fn start_refuses_a_different_hop_than_the_operator_confirmed() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+        g.request(Request::StartHop {
+            name: "1m".into(),
+            gains: "1m-tables".into(),
+        });
+        g.request(Request::SelectGains { index: 1, ec_disarmed: true });
+        g.request(Request::Start);
+        let step = g.step(ms(t0, 10), Some(nav(0.0)), EC_OK).unwrap();
+        assert_eq!(g.mode(), Mode::Idle);
+        assert!(step.log.iter().any(|line| line.contains("start refused")));
+    }
+
+    #[test]
+    fn start_refuses_different_tables_for_the_same_hop_name() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+        g.request(Request::StartHop { name: "4m".into(), gains: "previous-tables".into() });
+        let step = g.step(ms(t0, 10), Some(nav(0.0)), EC_OK).unwrap();
+        assert_eq!(g.mode(), Mode::Idle);
+        assert!(step.log.iter().any(|line| line.contains("start refused")));
+    }
+
+    #[test]
     fn a_safed_flight_logic_refuses_a_selection_and_stays_safed() {
         let t0 = Instant::now();
         let mut g = hops(t0);
@@ -1497,7 +1565,7 @@ mod tests {
         g.step(ms(t0, 10), Some(nav(0.0)), EC_OK);
         g.request(Request::Terminate);
         g.step(ms(t0, 20), Some(nav(0.0)), EC_OK);
-        g.request(Request::SelectGains(1));
+        g.request(Request::SelectGains { index: 1, ec_disarmed: true });
 
         assert_eq!(g.mode(), Mode::Safed);
         assert_eq!(g.active_gains(), Some((0, "4m")));
@@ -1509,7 +1577,7 @@ mod tests {
         let t0 = Instant::now();
         let mut g = hops(t0);
 
-        g.request(Request::SelectGains(3));
+        g.request(Request::SelectGains { index: 3, ec_disarmed: true });
 
         let status = g.status(&outside(Ok(nav(0.0)), false));
 
@@ -1522,7 +1590,7 @@ mod tests {
         let t0 = Instant::now();
         let mut g = guidance(t0);
 
-        g.request(Request::SelectGains(0));
+        g.request(Request::SelectGains { index: 0, ec_disarmed: true });
 
         let status = g.status(&outside(Ok(nav(0.0)), false));
 

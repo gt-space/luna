@@ -176,6 +176,7 @@ pub async fn send_ctv_command(
     Json(request): Json<CtvCommandRequest>,
 ) -> server::Result<()> {
     let command = parse_ctv_command(&request.command)?;
+    let command_label = format!("{command:?}");
 
     shared
         .flight
@@ -188,7 +189,7 @@ pub async fn send_ctv_command(
         .await
         .map_err(internal)?;
 
-    pass!("Operator sent CTV command {command:?} to the flight computer.");
+    pass!("Operator sent CTV command {command_label} to the flight computer.");
 
     Ok(())
 }
@@ -297,12 +298,16 @@ mod tests {
     fn all_commands() -> Vec<(serde_json::Value, CtvOperatorCommand)> {
         let mut all: Vec<_> = ALL_COMMANDS
             .iter()
-            .map(|(name, command)| (serde_json::json!(name), *command))
+            .map(|(name, command)| (serde_json::json!(name), command.clone()))
             .collect();
 
         all.push((
             serde_json::json!({ "select_gains": 2 }),
             CtvOperatorCommand::SelectGains(2),
+        ));
+        all.push((
+            serde_json::json!({ "start_hop": { "name": "1m", "gains": "approved" } }),
+            CtvOperatorCommand::StartHop { name: "1m".into(), gains: "approved".into() },
         ));
         all
     }

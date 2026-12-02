@@ -437,7 +437,7 @@ mod tests {
         let snap = LinkSnapshot {
             connected: true,
             status: Some(Status::default()),
-            max_demand_gap: Duration::ZERO,
+            ..LinkSnapshot::default()
         };
         assert!(format_status(&snap).contains("authority false"));
     }

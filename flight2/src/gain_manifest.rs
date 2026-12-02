@@ -59,6 +59,7 @@ pub struct Policy<'a> {
 pub struct Manifest {
     pub controller: String,
     pub git_commit: String,
+    pub table_sha256: String,
 }
 
 /// Reads `<dir>/gains.json` and checks it, and the tables next to it, against
@@ -94,6 +95,7 @@ pub fn verify(dir: &Path, policy: &Policy) -> Result<Manifest, String> {
         .get("sha256")
         .and_then(Value::as_object)
         .ok_or_else(|| format!("{name}: no \"sha256\" object with one hash per table"))?;
+    let mut table_set = Sha256::new();
     for table in TABLES {
         let file = format!("{table}.csv");
         // Accept the key with or without the extension
@@ -104,7 +106,8 @@ pub fn verify(dir: &Path, policy: &Policy) -> Result<Manifest, String> {
             .ok_or_else(|| format!("{name}: \"sha256\" has no entry for {file}"))?;
         let table_path = dir.join(&file);
         let bytes = fs::read(&table_path).map_err(|e| format!("{}: {e}", table_path.display()))?;
-        let got = hex(&Sha256::digest(&bytes));
+        let digest = Sha256::digest(&bytes);
+        let got = hex(&digest);
         if !got.eq_ignore_ascii_case(want.trim()) {
             return Err(format!(
                 "{}: sha256 is {got}, but gains.json says {want}. The file changed after the \
@@ -112,6 +115,7 @@ pub fn verify(dir: &Path, policy: &Policy) -> Result<Manifest, String> {
                 table_path.display()
             ));
         }
+        table_set.update(digest);
     }
 
     let git_commit = string(&json, "git_commit", &name)?;
@@ -149,6 +153,7 @@ pub fn verify(dir: &Path, policy: &Policy) -> Result<Manifest, String> {
     Ok(Manifest {
         controller,
         git_commit,
+        table_sha256: hex(&table_set.finalize()),
     })
 }
 

@@ -170,6 +170,7 @@ export function hopSelectReason(index: number, ctv: CtvStatus, ctx: FlowContext)
   if (isFlying(ctv.mode)) return 'The hop can only change on the ground.';
   if (ctv.mode === 'Armed') return 'The flight logic is armed for a start.';
   if (ctv.mode === 'Safed') return 'EC is safed: clear safing before changing the hop.';
+  if (!ctv.ec_connected || !ecIs(ctv, 'disarmed')) return 'Disarm the engine controller before changing hops.';
   return undefined;
 }
 

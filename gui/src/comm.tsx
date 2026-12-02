@@ -169,7 +169,7 @@ export interface CtvGainSet {
   name: string,
   apex_m: number,
   schedule_end_s: number,
-  /** controller @ hopper commit */
+  /** identity of the verified gain tables */
   gains: string,
 }
 
@@ -929,7 +929,14 @@ export async function sendCtvGainSelection(ip: string, index: number): Promise<{
   return postCtvCommand(ip, { select_gains: index });
 }
 
-async function postCtvCommand(ip: string, command: CtvOperatorCommand | { select_gains: number }): Promise<{ ok: boolean, error?: string }> {
+export async function sendCtvStartHop(ip: string, hop: Pick<CtvGainSet, "name" | "gains">): Promise<{ ok: boolean, error?: string }> {
+  return postCtvCommand(ip, { start_hop: hop });
+}
+
+async function postCtvCommand(
+  ip: string,
+  command: CtvOperatorCommand | { select_gains: number } | { start_hop: Pick<CtvGainSet, "name" | "gains"> },
+): Promise<{ ok: boolean, error?: string }> {
   const name = JSON.stringify(command);
   try {
     const response = await fetch(`http://${ip}:${SERVER_PORT}/operator/ctv-command`, {
