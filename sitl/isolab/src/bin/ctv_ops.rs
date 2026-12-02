@@ -441,11 +441,11 @@ async fn run() -> Result<i32> {
         }
 
         if matches!(s.mode, CtvMode::Landed | CtvMode::Safed) {
-            // let the status settle
-            sleep(Duration::from_secs(1)).await;
+            let confirmed = ec_confirmed_terminal(&s);
             final_status = Some(s);
-
-            break;
+            if confirmed {
+                break;
+            }
         }
     }
 
@@ -456,7 +456,7 @@ async fn run() -> Result<i32> {
         s.mode, s.fault, max_altitude, s.mission_time_s, s.ec_state, s.gains, args.via
     );
 
-    let ok = match args.expect {
+    let ok = ec_confirmed_terminal(&s) && match args.expect {
         Expect::Landed => s.mode == CtvMode::Landed && s.fault.is_empty(),
         Expect::AbortLand => s.mode == CtvMode::Landed && !s.fault.is_empty(),
         Expect::Safed => s.mode == CtvMode::Safed,
@@ -470,5 +470,38 @@ async fn run() -> Result<i32> {
         println!("OPS VERDICT: FAIL (expected {:?}; {})", args.expect, describe(&s));
 
         Ok(2)
+    }
+}
+
+fn ec_confirmed_terminal(status: &CtvStatus) -> bool {
+    status.ec_connected
+        && matches!(
+            (status.mode, status.ec_state.as_str()),
+            (CtvMode::Landed, "Disarmed") | (CtvMode::Safed, "Safing")
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_fc_mode_requires_the_matching_live_ec_state() {
+        let mut status = CtvStatus {
+            mode: CtvMode::Safed,
+            ec_connected: true,
+            ec_state: "Armed".into(),
+            ..CtvStatus::default()
+        };
+        assert!(!ec_confirmed_terminal(&status));
+        status.ec_state = "Safing".into();
+        assert!(ec_confirmed_terminal(&status));
+        status.ec_connected = false;
+        assert!(!ec_confirmed_terminal(&status));
+        status.ec_connected = true;
+        status.mode = CtvMode::Landed;
+        assert!(!ec_confirmed_terminal(&status));
+        status.ec_state = "Disarmed".into();
+        assert!(ec_confirmed_terminal(&status));
     }
 }

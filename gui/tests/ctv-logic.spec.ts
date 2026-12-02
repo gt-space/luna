@@ -149,8 +149,9 @@ test.describe('acknowledgement', () => {
     expect(commandTookEffect('start_flight', status({ mode: 'Flight' }))).toBe(true);
     expect(commandTookEffect('abort_land', status({ mode: 'Flight' }))).toBe(false);
     expect(commandTookEffect('abort_land', status({ mode: 'AbortLand' }))).toBe(true);
-    expect(commandTookEffect('terminate', status({ mode: 'Safed' }))).toBe(true);
+    expect(commandTookEffect('terminate', status({ mode: 'Safed' }))).toBe(false);
     expect(commandTookEffect('terminate', status({ ec_state: 'Safing' }))).toBe(true);
+    expect(commandTookEffect('terminate', status({ ec_state: 'Safing', ec_connected: false }))).toBe(false);
     expect(commandTookEffect('clear_safing', status({ ec_state: 'Safing', mode: 'Safed' }))).toBe(false);
     expect(commandTookEffect('clear_safing', status({ ec_state: 'Disarmed' }))).toBe(true);
   });

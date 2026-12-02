@@ -205,9 +205,12 @@ createEffect(() => {
 // A command has taken effect when the status shows it.
 createEffect(() => {
   const record = lastCommand();
-  if (record === null || record.state !== "sent" || !haveStatus()) return;
+  if (record === null || record.state !== "sent" || !flowContext().fresh) return;
   if (commandTookEffect(record.command, ctv())) {
-    setLastCommand({ ...record, state: "acknowledged", detail: "Flight computer reports the change." });
+    const detail = record.command === "terminate"
+      ? "Engine controller reports safing."
+      : "Flight computer reports the change.";
+    setLastCommand({ ...record, state: "acknowledged", detail });
     addLog("operator", `Acknowledged: ${COMMAND_LABELS[record.command]}`);
   }
 });

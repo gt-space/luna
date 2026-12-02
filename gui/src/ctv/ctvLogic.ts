@@ -300,7 +300,7 @@ export function commandTookEffect(command: CtvOperatorCommand, ctv: CtvStatus): 
     case 'abort_land':
       return ctv.mode === 'AbortLand' || ctv.mode === 'Landed' || ctv.mode === 'Safed';
     case 'terminate':
-      return ctv.mode === 'Safed' || ecIs(ctv, 'safing');
+      return ctv.ec_connected && ecIs(ctv, 'safing');
     case 'clear_safing':
       return !ecIs(ctv, 'safing') && ctv.mode !== 'Safed';
     case 'reinit_nav':
