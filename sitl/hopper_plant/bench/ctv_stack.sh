@@ -13,9 +13,7 @@
 #   HOPPER_PLANT_CODE  the plant folder to use (default: this repo's sitl/hopper_plant/plants/plant_strut)
 #   GAINS_DIR          the gains flown first (default: this repo's sitl/hopper_plant/hops/4m/gains);
 #                      the other hops' gains are loaded too, to pick on the CTV page
-#   CTV_STACK_DIR      where logs, pid files and the built sil_ec go (default: $HOME/ctv_stack);
-#                      start refuses a folder that holds anything else, and only replaces
-#                      the files it writes there
+#   CTV_STACK_DIR      where per-run logs, pid files and sil_ec builds go (default: $HOME/ctv_stack)
 #   CARGO_TARGET_DIR   where cargo builds (default: $HOME/ctv-sil-target; building under
 #                      /mnt/c is slow on WSL)
 #   SIL_TRUTH_NAV=1    fly on the plant's true state instead of the navigation filter
@@ -32,13 +30,35 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # folder later, and a relative path would then point somewhere else
 abspath() { realpath -m -- "$1"; }
 export CARGO_TARGET_DIR="$(abspath "${CARGO_TARGET_DIR:-$HOME/ctv-sil-target}")"
-D="$(abspath "${CTV_STACK_DIR:-$HOME/ctv_stack}")"
+STACK_DIR="$(abspath "${CTV_STACK_DIR:-$HOME/ctv_stack}")"
+D="$STACK_DIR"
 T="$CARGO_TARGET_DIR/release"
 PIDS="$D/pids"
 SERVO_PORT=7200
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id)" || exit 2
 
 die() { echo "ctv_stack: $*" >&2; exit 2; }
+
+current_run() {
+  local active
+  if [ ! -e "$STACK_DIR/current" ]; then
+    printf '%s\n' "$STACK_DIR"
+    return
+  fi
+  read -r active < "$STACK_DIR/current" || return 1
+  [[ "$active" =~ ^run\.[a-zA-Z0-9]+$ && -d "$STACK_DIR/$active" && ! -L "$STACK_DIR/$active" ]] || return 1
+  printf '%s/%s\n' "$STACK_DIR" "$active"
+}
+
+use_run() {
+  D="$1"
+  PIDS="$D/pids"
+}
+
+lock_stack() {
+  exec {stack_lock}<"$STACK_DIR" || die "cannot open $STACK_DIR"
+  flock -x "$stack_lock" || die "cannot lock $STACK_DIR"
+}
 
 process_start() {
   local stat
@@ -64,7 +84,7 @@ tracked_pid() {
 launch() {
   local name="$1" log="$2"; shift 2
   local pid started
-  setsid nohup "$@" > "$log" 2>&1 < /dev/null &
+  setsid nohup "$@" > "$log" 2>&1 < /dev/null {stack_lock}<&- &
   pid=$!
   started="$(process_start "$pid")" || return 1
   printf '%s %s %s\n' "$pid" "$BOOT_ID" "$started" > "$PIDS/$name"
@@ -119,7 +139,7 @@ status_stack() {
   return 1
 }
 
-# Start deletes things inside $D, so first make sure $D is this launcher's folder and
+# Start creates run directories inside $D, so first make sure $D is this launcher's folder and
 # not some folder of yours that happens to have a logs/ or home/ in it. It is ours if
 # it does not exist or is empty, carries our marker file, or (a folder made before the
 # marker existed) holds our pids/ and nothing but names this script creates.
@@ -153,33 +173,38 @@ start_stack() {
   command -v cargo >/dev/null || die "cargo not found (install Rust, see rust-toolchain.toml)"
 
   claim_dir
-  stop_stack >/dev/null
-  # Clear only what this script writes, and only in a folder claim_dir has shown is
-  # ours. The built sil_ec in $D/ec is kept so SKIP_BUILD can reuse it.
-  rm -rf "$D/home" "$D/logs" "$PIDS"
-  rm -f "$D/servo.log" "$D/ec.log" "$D/bridge.log" "$D/fc.log" "$D/bridge.csv" "$D/nav.json" "$D/vehicle.json"
-  mkdir -p "$D/home" "$D/logs" "$D/ec" "$PIDS"
-  cd "$D" || exit 2
+  lock_stack
+  local previous run
+  previous="$(current_run)" || die "invalid active run in $STACK_DIR"
+  run="$(mktemp -d "$STACK_DIR/run.XXXXXXXX")" || die "cannot create a run directory"
+  mkdir -p "$run/home" "$run/logs" "$run/ec" "$run/pids" || die "cannot prepare $run"
   export HOPPER_PLANT_CODE="$plant"
   echo "plant:  $plant"
   echo "gains:  $gains"
-  echo "dir:    $D"
+  echo "dir:    $run"
 
   if [ -z "${SKIP_BUILD:-}" ]; then
     echo "building (the first time takes a few minutes)..."
-    cp -r "$LUNA/firmware/fc_ec_link/." ec/
-    (cd ec && make sil_ec >/dev/null) || die "sil_ec did not build"
+    cp -r "$LUNA/firmware/fc_ec_link/." "$run/ec/" || die "cannot copy EC sources"
+    (cd "$run/ec" && make sil_ec >/dev/null) || die "sil_ec did not build"
     (cd "$LUNA" && cargo build -q --release -p ctv-flight-computer --features sim-plant \
       && cargo build -q --release -p servo) || die "cargo build failed"
+  elif [ -x "$previous/ec/sil_ec" ]; then
+    cp "$previous/ec/sil_ec" "$run/ec/" || die "cannot copy cached sil_ec"
   fi
-  [ -x "$T/servo" ] && [ -x "$T/ctv-flight-computer" ] && [ -x ec/sil_ec ] \
+  [ -x "$T/servo" ] && [ -x "$T/ctv-flight-computer" ] && [ -x "$run/ec/sil_ec" ] \
     || die "binaries missing (run once without SKIP_BUILD)"
 
-  python3 "$HERE/nav_config.py" "$plant/plant.json" > nav.json || die "nav_config.py failed"
+  python3 "$HERE/nav_config.py" "$plant/plant.json" > "$run/nav.json" || die "nav_config.py failed"
   # the vehicle config the flight computer flies with: sil.json with this plant's
   # IMU lever (imu_lever_m), where the IMU sits relative to the CG
-  python3 "$HERE/nav_config.py" "$plant/plant.json" --vehicle-config "$HERE/sil.json" > vehicle.json \
+  python3 "$HERE/nav_config.py" "$plant/plant.json" --vehicle-config "$HERE/sil.json" > "$run/vehicle.json" \
     || die "nav_config.py --vehicle-config failed"
+
+  use_run "$previous"
+  stop_stack >/dev/null
+  use_run "$run"
+  cd "$D" || exit 2
 
   HOME="$D/home" launch servo "$D/servo.log" "$T/servo" serve --volatile --quiet --loopback
   launch ec "$D/ec.log" ./ec/sil_ec -p 8378 --applied-udp 127.0.0.1:5601 --speed 100
@@ -209,6 +234,12 @@ start_stack() {
       tracked_pid "$n" >/dev/null || { echo "ctv_stack: $n exited at start-up; its log:" >&2; tail -n 15 "$D/$n.log" >&2; stop_stack >/dev/null; exit 1; }
     done
     if summary="$(status_stack)"; then
+      local marker
+      marker="$(mktemp "$STACK_DIR/.current.XXXXXXXX")" || { stop_stack; die "cannot record active run"; }
+      if ! printf '%s\n' "${run##*/}" > "$marker" || ! mv -T -- "$marker" "$STACK_DIR/current"; then
+        stop_stack
+        die "cannot record active run"
+      fi
       printf '%s\n' "$summary"
       echo "the navigation filter needs a few seconds to level before the page shows READY"
       return 0
@@ -219,7 +250,14 @@ start_stack() {
   return 1
 }
 
-case "${1:-start}" in
+action="${1:-start}"
+if [[ "$action" == stop || "$action" == status || "$action" == logs ]]; then
+  if [[ "$action" == stop && -d "$STACK_DIR" ]]; then lock_stack; fi
+  active="$(current_run)" || die "invalid active run in $STACK_DIR"
+  use_run "$active"
+fi
+
+case "$action" in
   start)   start_stack ;;
   stop)    stop_stack ;;
   restart) start_stack ;;

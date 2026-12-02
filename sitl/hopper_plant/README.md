@@ -150,6 +150,8 @@ Then connect the GUI to servo at 127.0.0.1, choose the Umbilical source and open
 
 `start` builds first (slow the first time), leaves everything running in the background and returns. It is one flight per start, so `restart` before the next. Options: `HOPPER_PLANT_CODE` (default `plants/plant_strut`), `GAINS_DIR` (default `hops/4m/gains`; `-Hop` / `-GainsDir` in the PowerShell script), `CTV_STACK_DIR` (logs, pid files and the built `sil_ec`, default `~/ctv_stack`; `start` refuses a folder that holds other files), `CARGO_TARGET_DIR` (default `~/ctv-sil-target`; building under `/mnt/c` is slow), `SIL_TRUTH_NAV=1` (`-TruthNav`), `SKIP_BUILD=1` (`-SkipBuild`). It runs in real time, so a loaded host can lose a flight (one of two runs ended Safed with a NavLost at 18 s while the machine was busy; the next landed).
 
+Each launch keeps its own logs under `CTV_STACK_DIR/run.*`. The `logs` command follows the last stack that reached readiness. A failed launch prints the directory containing its logs and leaves previous logs in place.
+
 ## Replaying hopper's recorded navigation flight
 
 `navigate::gmekf::replay` (an ignored test) feeds the sensor readings hopper recorded from its nominal GMEKF flight (`fsw_bridge/build/nav_replay/ctv`, written by hopper) through this repo's GMEKF and scores the result against the truth and against the estimate hopper's MATLAB filter gave:
