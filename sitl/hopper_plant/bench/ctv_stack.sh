@@ -36,44 +36,61 @@ D="$(abspath "${CTV_STACK_DIR:-$HOME/ctv_stack}")"
 T="$CARGO_TARGET_DIR/release"
 PIDS="$D/pids"
 SERVO_PORT=7200
+BOOT_ID="$(cat /proc/sys/kernel/random/boot_id)" || exit 2
 
 die() { echo "ctv_stack: $*" >&2; exit 2; }
 
-# Is the process whose pid is in $PIDS/$1 alive?
-alive() { [ -f "$PIDS/$1" ] && kill -0 "$(cat "$PIDS/$1")" 2>/dev/null; }
+process_start() {
+  local stat
+  local -a fields
+  [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+  { IFS= read -r stat < "/proc/$1/stat"; } 2>/dev/null || return 1
+  # Fields after the closing parenthesis start at field 3 (process state).
+  read -r -a fields <<< "${stat##*) }"
+  [[ "${fields[0]}" != Z && -n "${fields[19]:-}" ]] || return 1
+  printf '%s\n' "${fields[19]}"
+}
+
+tracked_pid() {
+  local pid boot started actual
+  { read -r pid boot started < "$PIDS/$1"; } 2>/dev/null || return 1
+  [[ "$boot" == "$BOOT_ID" && -n "$started" ]] || return 1
+  actual="$(process_start "$pid")" || return 1
+  [[ "$actual" == "$started" ]] || return 1
+  printf '%s\n' "$pid"
+}
 
 # Starts a command in the background with its own session, remembering its pid
 launch() {
   local name="$1" log="$2"; shift 2
+  local pid started
   setsid nohup "$@" > "$log" 2>&1 < /dev/null &
-  echo $! > "$PIDS/$name"
+  pid=$!
+  started="$(process_start "$pid")" || return 1
+  printf '%s %s %s\n' "$pid" "$BOOT_ID" "$started" > "$PIDS/$name"
 }
 
 stop_stack() {
   local name pid stopped=0
   for name in fc bridge ec servo; do
-    if alive "$name"; then
-      pid="$(cat "$PIDS/$name")"
+    if pid="$(tracked_pid "$name")"; then
       kill "$pid" 2>/dev/null
-      for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.3; done
-      kill -9 "$pid" 2>/dev/null
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$(tracked_pid "$name")" = "$pid" ] || break
+        sleep 0.3
+      done
+      if [ "$(tracked_pid "$name")" = "$pid" ]; then kill -KILL "$pid" 2>/dev/null; fi
       stopped=$((stopped + 1))
     fi
     rm -f "$PIDS/$name"
   done
-  # Anything this script started and lost track of (a crashed run), and only that:
-  # matched by the full path of our own build output
-  pkill -f "$T/servo" 2>/dev/null
-  pkill -f "$T/ctv-flight-computer" 2>/dev/null
-  pkill -f "$D/ec/sil_ec" 2>/dev/null
-  sleep 0.5
   echo "stopped ($stopped tracked processes)"
 }
 
 status_stack() {
-  local name up=0
+  local name pid up=0
   for name in servo ec bridge fc; do
-    if alive "$name"; then printf '%-8s running  (pid %s)\n' "$name" "$(cat "$PIDS/$name")"; up=$((up + 1))
+    if pid="$(tracked_pid "$name")"; then printf '%-8s running  (pid %s)\n' "$name" "$pid"; up=$((up + 1))
     else printf '%-8s not running\n' "$name"; fi
   done
   if [ "$up" = 4 ]; then
@@ -171,7 +188,7 @@ start_stack() {
   for i in $(seq 1 40); do
     sleep 0.5
     for n in servo ec bridge fc; do
-      alive "$n" || { echo "ctv_stack: $n exited at start-up; its log:" >&2; tail -n 15 "$D/$n.log" >&2; stop_stack >/dev/null; exit 1; }
+      tracked_pid "$n" >/dev/null || { echo "ctv_stack: $n exited at start-up; its log:" >&2; tail -n 15 "$D/$n.log" >&2; stop_stack >/dev/null; exit 1; }
     done
     if (exec 3<>"/dev/tcp/127.0.0.1/$SERVO_PORT") 2>/dev/null; then break; fi
   done
