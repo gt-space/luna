@@ -60,6 +60,16 @@ lock_stack() {
   flock -x "$stack_lock" || die "cannot lock $STACK_DIR"
 }
 
+record_plant_build() (
+  set -o pipefail
+  local plant="$1"
+  printf 'plant %s\n' "$plant" || exit 1
+  sha256sum -- "$T/ctv-flight-computer" || exit 1
+  cd "$plant" || exit 1
+  sha256sum -- plant.json sources.txt defines.txt || exit 1
+  find -L src -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+)
+
 process_start() {
   local stat
   local -a fields
@@ -194,6 +204,10 @@ start_stack() {
   fi
   [ -x "$T/servo" ] && [ -x "$T/ctv-flight-computer" ] && [ -x "$run/ec/sil_ec" ] \
     || die "binaries missing (run once without SKIP_BUILD)"
+  record_plant_build "$plant" > "$run/plant.build" || die "cannot record the plant build"
+  if [ -n "${SKIP_BUILD:-}" ] && ! cmp -s "$previous/plant.build" "$run/plant.build"; then
+    die "cached binary or plant differs from the active build (run without SKIP_BUILD)"
+  fi
 
   python3 "$HERE/nav_config.py" "$plant/plant.json" > "$run/nav.json" || die "nav_config.py failed"
   # the vehicle config the flight computer flies with: sil.json with this plant's

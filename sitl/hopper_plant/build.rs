@@ -130,6 +130,7 @@ fn main() {
     );
 
     let src = code.join("src");
+    println!("cargo:rerun-if-changed={}", src.display());
     let mut build = cc::Build::new();
     for name in read("sources.txt")
         .lines()
