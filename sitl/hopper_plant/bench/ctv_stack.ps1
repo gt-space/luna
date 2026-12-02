@@ -64,9 +64,8 @@ if ($Distro) { $wsl += @('-d', $Distro) }
 
 # A Windows path as WSL sees it
 function ConvertTo-WslPath([string]$Path) {
-  # forward slashes: wsl.exe hands the command to a Linux shell, which eats backslashes
   $full = (Resolve-Path -LiteralPath $Path).Path.Replace('\', '/')
-  $out = & wsl.exe @wsl -- wslpath -a "'$full'"
+  $out = & wsl.exe @wsl --exec wslpath -a $full
   if ($LASTEXITCODE -ne 0 -or -not $out) { throw "wslpath could not convert $Path" }
   return ($out | Select-Object -First 1).Trim()
 }
@@ -86,5 +85,5 @@ if ($Action -in @('start', 'restart')) {
 $argsList = @($Action)
 if ($Action -eq 'logs') { $argsList += $Log }
 
-& wsl.exe @wsl -- env @envArgs bash $script @argsList
+& wsl.exe @wsl --exec env @envArgs bash $script @argsList
 exit $LASTEXITCODE
