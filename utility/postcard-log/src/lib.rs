@@ -4,7 +4,7 @@ use std::{
 };
 
 use common::comm::{fc_sensors::Imu, VehicleState};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
 const MAX_FRAME_SIZE: u64 = 100_000_000;
@@ -13,13 +13,6 @@ const MAX_FRAME_SIZE: u64 = 100_000_000;
 pub enum LogKind {
     VehicleState,
     Imu,
-}
-
-// The wire format is f64 Unix seconds followed by the logger's state struct.
-#[derive(Deserialize)]
-struct Timestamped<T> {
-    timestamp: f64,
-    state: T,
 }
 
 pub struct Record {
@@ -100,12 +93,15 @@ impl<R: BufRead> FrameReader<R> {
         }
         self.payload.resize(length as usize, 0);
         self.inner.read_exact(&mut self.payload)?;
-        let (kind, timestamp, state) = match self.kind {
-            Some(LogKind::VehicleState) => self.decode::<VehicleState>(LogKind::VehicleState),
-            Some(LogKind::Imu) => self.decode::<Imu>(LogKind::Imu),
+        // The timestamp is the first field in every log layout.
+        let (timestamp, payload) = postcard::take_from_bytes::<f64>(&self.payload)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let (kind, state) = match self.kind {
+            Some(LogKind::VehicleState) => self.decode_vehicle(payload),
+            Some(LogKind::Imu) => self.decode::<Imu>(payload, LogKind::Imu),
             None => self
-                .decode::<VehicleState>(LogKind::VehicleState)
-                .or_else(|_| self.decode::<Imu>(LogKind::Imu)),
+                .decode_vehicle(payload)
+                .or_else(|_| self.decode::<Imu>(payload, LogKind::Imu)),
         }?;
         if self.require_full_payload && !timestamp.is_finite() {
             return Err(io::Error::new(
@@ -122,11 +118,25 @@ impl<R: BufRead> FrameReader<R> {
         }))
     }
 
+    fn decode_vehicle(&self, payload: &[u8]) -> io::Result<(LogKind, Value)> {
+        match VehicleState::from_postcard(payload) {
+            Ok(state) => Ok((
+                LogKind::VehicleState,
+                serde_json::to_value(state).map_err(io::Error::other)?,
+            )),
+            Err(_) if !self.require_full_payload => {
+                self.decode::<VehicleState>(payload, LogKind::VehicleState)
+            }
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        }
+    }
+
     fn decode<T: DeserializeOwned + Serialize>(
         &self,
+        payload: &[u8],
         kind: LogKind,
-    ) -> io::Result<(LogKind, f64, Value)> {
-        let (record, remainder) = postcard::take_from_bytes::<Timestamped<T>>(&self.payload)
+    ) -> io::Result<(LogKind, Value)> {
+        let (state, remainder) = postcard::take_from_bytes::<T>(payload)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if self.require_full_payload && !remainder.is_empty() {
             return Err(io::Error::new(
@@ -134,8 +144,35 @@ impl<R: BufRead> FrameReader<R> {
                 "unrecognized bytes at end of record",
             ));
         }
-        let state = serde_json::to_value(record.state).map_err(io::Error::other)?;
-        Ok((kind, record.timestamp, state))
+        Ok((kind, serde_json::to_value(state).map_err(io::Error::other)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    #[test]
+    fn reads_length_prefixed_vehicle_logs_written_before_ctv() {
+        let state = VehicleState::new();
+        let current = postcard::to_allocvec(&state).unwrap();
+        let ctv_len = postcard::to_allocvec(&state.ctv).unwrap().len();
+        let timestamp = 1_700_000_000.25_f64;
+        let mut payload = postcard::to_allocvec(&timestamp).unwrap();
+        payload.extend_from_slice(&current[..current.len() - ctv_len]);
+        let mut frame = (payload.len() as u64).to_le_bytes().to_vec();
+        frame.extend(payload);
+
+        for kind in [Some(LogKind::VehicleState), None] {
+            let mut reader = FrameReader::new(Cursor::new(&frame), frame.len() as u64, kind);
+            let row = reader.read_record().unwrap().unwrap();
+            assert_eq!(reader.kind(), Some(LogKind::VehicleState));
+            assert_eq!(row.timestamp, timestamp);
+            assert_eq!(row.state, serde_json::to_value(&state).unwrap());
+            assert!(reader.read_record().unwrap().is_none());
+        }
     }
 }
 
