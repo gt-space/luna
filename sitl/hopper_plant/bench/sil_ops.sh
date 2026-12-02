@@ -105,7 +105,7 @@ run_one() {
       --sim-config "$CONFIG" --sim-log "$dir/bridge.csv" ${BRIDGE_EXTRA:-} > bridge.log 2>&1 &
     echo $! > bridge.pid
     sleep 1
-    FC_EC_ADDRESS=127.0.0.1:8378 FC_SERVO_ADDRESS=127.0.0.1:5025 \
+    FC_SEQUENCE_DIR="$dir" FC_EC_ADDRESS=127.0.0.1:8378 FC_SERVO_ADDRESS=127.0.0.1:5025 \
       "$FC" desktop --sil-feed 5600 --gnc-gains "$GAINS" --gnc-vehicle-config "$WORK/vehicle.json" \
       --gnc-allow-dirty --shadow-nav-config "$WORK/nav.json" --disable-file-logging \
       --log-dirs "$dir/logs" ${FC_EXTRA:-} > fc.log 2>&1 &

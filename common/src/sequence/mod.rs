@@ -3,7 +3,9 @@ mod func;
 mod unit;
 
 use std::{
+    env,
     os::unix::net::UnixDatagram,
+    path::{Path, PathBuf},
     sync::{LazyLock, Mutex, MutexGuard},
 };
 
@@ -61,6 +63,23 @@ pub const SOCKET_PATH: &str = "/tmp/fc_sam_commands";
 /// Memory mapped file path where we read the VehicleState from the FC.
 pub const MMAP_PATH: &str = "/dev/shm/fc_vehicle_state";
 
+fn runtime_path(default: &str) -> PathBuf {
+    match env::var_os("FC_SEQUENCE_DIR").filter(|dir| !dir.is_empty()) {
+        Some(dir) => Path::new(&dir).join(Path::new(default).file_name().unwrap()),
+        None => PathBuf::from(default),
+    }
+}
+
+/// Path communicating sequence commands to the FC.
+pub fn command_socket_path() -> PathBuf {
+    runtime_path(SOCKET_PATH)
+}
+
+/// Path publishing vehicle state to sequences.
+pub fn vehicle_state_path() -> PathBuf {
+    runtime_path(MMAP_PATH)
+}
+
 // let's break this one down:
 // Mutex<...> - required because this is a global variable, and a mutable
 //   reference must be obtained to modify Synchronizer, so LazyLock can't be
@@ -75,7 +94,7 @@ pub(crate) static SYNCHRONIZER: Mutex<Option<Synchronizer>> = Mutex::new(None);
 pub(crate) static SOCKET: LazyLock<UnixDatagram> = LazyLock::new(|| {
     let socket = UnixDatagram::unbound().expect("Can't initialize socket for ");
     socket
-        .connect(SOCKET_PATH)
+        .connect(command_socket_path())
         .expect("Can't connect to FC for sending commands via IPC.");
     socket
 });
@@ -91,7 +110,7 @@ fn synchronize(
     };
 
     if sync.is_none() {
-        *sync = Some(Synchronizer::new(MMAP_PATH.as_ref()));
+        *sync = Some(Synchronizer::new(vehicle_state_path().as_os_str()));
     }
     Ok(sync)
 }

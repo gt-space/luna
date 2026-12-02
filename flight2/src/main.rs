@@ -76,7 +76,7 @@ use common::{
         ec_link::{EcState, EC_ADDRESS, EC_PORT, FC_PORT},
         AbortStage, FlightControlMessage, Sequence, VehicleState,
     },
-    sequence::{MMAP_PATH, SOCKET_PATH},
+    sequence::{command_socket_path, vehicle_state_path},
 };
 use mmap_sync::{locks::LockDisabled, synchronizer::Synchronizer};
 use wyhash::WyHash;
@@ -214,8 +214,6 @@ fn main() -> ! {
     let common_python_path =
         python_path_for(common_so_dir).expect("Unable to build PYTHONPATH for common.so");
 
-    Command::new("rm").arg(SOCKET_PATH).output().unwrap();
-
     // Checks if all the python dependencies are in order.
     if let Err(missing) =
         check_python_dependencies(&["common"], Some(common_python_path.as_os_str()))
@@ -262,8 +260,14 @@ fn main() -> ! {
         .expect("Cannot set incoming to non-blocking.");
     let radio_socket =
         servo::make_radio_socket().expect("Cannot create TEL radio telemetry socket.");
-    let command_socket: UnixDatagram = UnixDatagram::bind(SOCKET_PATH).unwrap_or_else(|_| {
-        panic!("Could not open sequence command socket on path '{SOCKET_PATH}'.")
+    let command_path = command_socket_path();
+    if let Err(error) = std::fs::remove_file(&command_path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            panic!("Could not clear sequence socket {}: {error}", command_path.display());
+        }
+    }
+    let command_socket: UnixDatagram = UnixDatagram::bind(&command_path).unwrap_or_else(|error| {
+        panic!("Could not open sequence command socket {}: {error}", command_path.display())
     });
     command_socket
         .set_nonblocking(true)
@@ -275,7 +279,7 @@ fn main() -> ! {
     let mut devices: Devices = Devices::new();
     let mut sequences: Sequences = HashMap::new();
     let mut synchronizer: Synchronizer<WyHash, LockDisabled, 1024, 500_000> =
-        Synchronizer::with_params(MMAP_PATH.as_ref());
+        Synchronizer::with_params(vehicle_state_path().as_os_str());
     let mut abort_stages: AbortStages = Vec::new();
 
     // Create channel for sending vehicle state to GPS worker for logging (bounded

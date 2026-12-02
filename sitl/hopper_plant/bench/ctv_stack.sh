@@ -194,7 +194,7 @@ start_stack() {
   hop_name="$(basename "$gains")"
   [ "$hop_name" = gains ] && hop_name="$(basename "$(dirname "$gains")")"
   local gain_args=(--gnc-gains "$gains" --gnc-gains "$(abspath "$HERE/../hops")" --gnc-hop "$hop_name")
-  FC_EC_ADDRESS=127.0.0.1:8378 FC_SERVO_ADDRESS=127.0.0.1:5025 \
+  FC_SEQUENCE_DIR="$D" FC_EC_ADDRESS=127.0.0.1:8378 FC_SERVO_ADDRESS=127.0.0.1:5025 \
   launch fc "$D/fc.log" "$T/ctv-flight-computer" desktop --sil-feed 5600 --sil-roll-to 127.0.0.1:5602 \
     "${gain_args[@]}" --gnc-vehicle-config "$D/vehicle.json" --gnc-allow-dirty \
     ${SIL_TRUTH_NAV:+--sil-truth-nav} --shadow-nav-config nav.json \
