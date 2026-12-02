@@ -3,14 +3,14 @@
 # static fake_ec, pi_check.sh and README_PI_TEST.txt, so the flight computer
 # can be checked end to end with no real EC and nothing installed.
 #
-# usage: make_pi_test.sh --plant <build_plant_c folder> --gains <gains folder>
+# usage: make_pi_test.sh [--plant <plant folder>] [--gains <gains folder>]
 #                        [--target aarch64|x86_64] [--out <parent folder>]
 # Writes <out>/pi_test-<target>/ and <out>/pi_test-<target>.tar.gz
 # (default out: <luna>/target/pi_test).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 luna="$(cd "$here/../../.." && pwd)"
-plant="" gains="" target="aarch64" out=""
+plant="$here/../plants/plant" gains="$here/../hops/4m/gains" target="aarch64" out=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --plant) plant="$2"; shift 2 ;;

@@ -158,7 +158,7 @@ impl RuntimeConfig {
             // the flight logic flies on the navigation estimate
             shadow_nav: args.shadow_nav
                 || args.shadow_nav_config.is_some()
-                || args.gnc_gains.is_some(),
+                || !args.gnc_gains.is_empty(),
             shadow_nav_config: args.shadow_nav_config,
             #[cfg(feature = "sil")]
             sil_feed: args.sil_feed,
@@ -179,14 +179,12 @@ impl RuntimeConfig {
                 roll_port: args.sil_roll_port,
                 keep_running: args.sil_stay,
             }),
-            guidance: args
-                .gnc_gains
-                .map(|gains_dir| crate::guidance::GuidanceConfig {
-                    gains_dir,
+            guidance: (!args.gnc_gains.is_empty()).then(|| crate::guidance::GuidanceConfig {
+                    gains_dirs: args.gnc_gains,
+                    initial_gains: args.gnc_hop,
                     // `requires` on the flag guarantees it
                     vehicle_config: args.gnc_vehicle_config.unwrap_or_default(),
                     allow_dirty: args.gnc_allow_dirty,
-                    imu_lever: args.gnc_imu_lever,
                 }),
             ec_check: args.ec_check,
             ec_bench: args.ec_bench,
@@ -265,16 +263,27 @@ struct Args {
     #[arg(long, value_name = "FILE")]
     shadow_nav_config: Option<PathBuf>,
 
-    /// Fly the CTV with the flight logic: the gain folder exported by hopper
-    /// (its `gains.json` is checked). Needs --gnc-vehicle-config. A sequence's
-    /// `Ctv.start_flight` then arms it from the navigation estimate and starts
-    /// the mission clock. Turns on --shadow-nav.
+    /// Fly the CTV with the flight logic. GAINS_DIR is a folder of gain sets
+    /// (sitl/hopper_plant/hops: every <name>/gains under it is loaded, one per
+    /// hop, so a new hop is just a new folder) or one gain folder exported by
+    /// hopper (its gains.json is checked). It may be given more than once.
+    /// Every set is loaded and checked at start; the operator picks the hop on
+    /// the ground from the CTV page (--gnc-hop says which one at start).
+    /// Needs --gnc-vehicle-config. A sequence's `Ctv.start_flight` then arms
+    /// it from the navigation estimate and starts the mission clock. Turns on
+    /// --shadow-nav.
     #[arg(long, value_name = "GAINS_DIR", requires = "gnc_vehicle_config")]
-    gnc_gains: Option<PathBuf>,
+    gnc_gains: Vec<PathBuf>,
+
+    /// The gain set selected at start, by its name ("4m" for hops/4m/gains);
+    /// default: the lowest hop. The operator can pick another on the CTV page.
+    #[arg(long, value_name = "NAME", requires = "gnc_gains")]
+    gnc_hop: Option<String>,
 
     /// The vehicle config with the measured allocation (thrust at full
-    /// throttle, TVC geometry, roll fans) for --gnc-gains. There is no
-    /// default: the placeholder numbers must never fly.
+    /// throttle, TVC geometry, roll fans) and where the IMU sits relative to
+    /// the CG (`imu_lever_m`), for --gnc-gains. There is no default: the
+    /// placeholder numbers must never fly.
     #[arg(long, value_name = "FILE", requires = "gnc_gains")]
     gnc_vehicle_config: Option<PathBuf>,
 
@@ -282,18 +291,6 @@ struct Args {
     /// in flight.
     #[arg(long, requires = "gnc_gains")]
     gnc_allow_dirty: bool,
-
-    /// The vehicle reference point relative to the IMU, body X,Y,Z in m (body
-    /// x is up), for --gnc-gains
-    #[arg(
-        long,
-        value_name = "X,Y,Z",
-        value_parser = parse_triple,
-        default_value = "0,0,0",
-        allow_hyphen_values = true,
-        requires = "gnc_gains"
-    )]
-    gnc_imu_lever: [f64; 3],
 
     /// SIL builds only: take simulated sensor samples (IMU, barometer,
     /// magnetometer, GPS) from the SIL bridge on this UDP port, where the
@@ -492,18 +489,18 @@ struct Args {
     )]
     sim_origin_offset: [f64; 3],
 
-    /// --sim-plant: the vehicle reference point relative to the IMU, body
-    /// X,Y,Z in m (body x is up)
+    /// --sim-plant: fly with this IMU lever (the vehicle reference point
+    /// relative to the IMU, body X,Y,Z in m, body x up) instead of the bench
+    /// config's `imu_lever_m`: a what-if, as the frame-offset scenario uses it
     #[cfg(feature = "sim-plant")]
     #[arg(
         long,
         value_name = "X,Y,Z",
         value_parser = parse_triple,
-        default_value = "0,0,0",
         allow_hyphen_values = true,
         requires = "sim_plant"
     )]
-    sim_imu_lever: [f64; 3],
+    sim_imu_lever: Option<[f64; 3]>,
 
     /// --sim-plant: give the plant the roll torque the controller asks for.
     /// By default it gets none, because the FC does not drive the RCS fans
@@ -532,7 +529,8 @@ struct Args {
     sim_expect: crate::sil::Expect,
 }
 
-/// `a,b,c` as three finite numbers
+/// `a,b,c` as three finite numbers (the sim-plant bench's vector flags)
+#[cfg(feature = "sim-plant")]
 fn parse_triple(text: &str) -> Result<[f64; 3], String> {
     let values: Vec<f64> = text
         .split(',')

@@ -259,6 +259,31 @@ impl CtvSample {
     pub const COMMAND: u8 = 4;
 }
 
+/// One gain schedule the flight computer was started with (`--gnc-gains`, one
+/// per hop), which the operator can choose before a flight.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Default,
+    Serialize,
+    Deserialize,
+    Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+#[archive_attr(derive(bytecheck::CheckBytes))]
+pub struct CtvGainSet {
+    /// The set's name, from its folder: "1m" for `hops/1m/gains`.
+    pub name: String,
+    /// The highest point of its reference trajectory above the pad, m.
+    pub apex_m: f32,
+    /// The end of its gain schedule, s.
+    pub schedule_end_s: f32,
+    /// The controller and the hopper commit the gains came from.
+    pub gains: String,
+}
+
 /// What the flight computer tells the operator about the CTV, once per
 /// telemetry frame. Everything the CTV operations page shows is here.
 #[derive(
@@ -303,6 +328,13 @@ pub struct CtvStatus {
     /// The controller and the hopper commit its gains came from, for example
     /// "lqr_ctv_tuning @ 38b9708".
     pub gains: String,
+    /// Every gain schedule the flight computer can fly, in the order it was
+    /// given them; `gain_set` is the one a start flies.
+    #[serde(default)]
+    pub gain_sets: Vec<CtvGainSet>,
+    /// Index into `gain_sets` of the schedule a start flies.
+    #[serde(default)]
+    pub gain_set: u8,
     /// Control periods missed since the flight computer started.
     pub missed_ticks: u64,
     /// The checks before a start, and whether each passes.
@@ -338,4 +370,9 @@ pub enum CtvOperatorCommand {
     /// the way back from an unhealthy estimate. The vehicle has to be still on
     /// the pad; refused in flight.
     ReinitNav,
+    /// Fly the gain schedule at this index of `CtvStatus::gain_sets` from the
+    /// next start (a hop height). Only on the ground with nothing latched (the
+    /// flight logic idle, or landed after a flight); refused armed, in flight
+    /// and safed. JSON: `{"select_gains": 1}`.
+    SelectGains(u8),
 }

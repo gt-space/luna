@@ -1,0 +1,48 @@
+{
+  "vehicle": "ctv",
+  "controller": "lqr_ctv_tuning",
+  "variant_controller": 4,
+  "gain_tables": {
+    "k1flat": "K1flat_ctv",
+    "k2grid": "K2grid_ctv"
+  },
+  "law": "u = unom - K1*(x - xref) - K2",
+  "interpolation": "linear in t between tgrid rows, held at both ends",
+  "quaternion": "scalar-first; negate x quaternion when dot(q, qref) < 0; dx is plain subtraction",
+  "k1flat_layout": "row-major",
+  "k1flat_layout_note": "flat(13*i + j) = K1(i, j), 0-based; MATLAB reshape(K1.', 1, 52)",
+  "state": "pos NED m, vel NED m/s, body rates rad/s, quaternion scalar-first (13)",
+  "command": "thrust N, TVC pitch rad, TVC yaw rad, RCS torque N m",
+  "simulink_controller_rate_hz": 1000,
+  "sizes": {
+    "tgrid": [
+      2101,
+      1
+    ],
+    "xref": [
+      2101,
+      13
+    ],
+    "k1flat": [
+      2101,
+      52
+    ],
+    "k2grid": [
+      2101,
+      4
+    ],
+    "unom": [
+      2101,
+      4
+    ]
+  },
+  "sha256": {
+    "tgrid": "818731198b16328923681c98ed940936a9513c0df1cd8c50ca1323ba13711de2",
+    "xref": "3a47fc16d17e59e2a8509aa9ab64d3753803120272c4796c585879cbb18aa799",
+    "k1flat": "897d990d683ecf05759b28f10d3bcfd044a8f5910b08b8d79c9acbcd8aea162e",
+    "k2grid": "ba26f12b0a769b7fb48a67673831dafdf09b43028ada54bcf5d96bfcc8857b18",
+    "unom": "9f9f9b2f89703fab6421145cfb00989b098c4e73653f7d7db3b34604358f4db7"
+  },
+  "git_commit": "ef5c7fb",
+  "exported": "2026-12-02T09:40:40"
+}

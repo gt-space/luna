@@ -1,0 +1,315 @@
+{
+  "model": "hopper_6dof",
+  "vehicle": "ctv",
+  "controller": "fsw",
+  "variants": {
+    "VARIANT_VEHICLE": 2,
+    "VARIANT_SLOSH": 2,
+    "VARIANT_PROPULSION": 1,
+    "VARIANT_GROUND": 2,
+    "VARIANT_MASS_PROPS": 2,
+    "VARIANT_CONTROLLER": 5,
+    "VARIANT_FDIR": 1,
+    "VARIANT_FAULT_INJECTION": 1,
+    "VARIANT_NAVIGATION": 1,
+    "VARIANT_TVC_MODEL": 1,
+    "VARIANT_SCOPES_TRAJECTORY": 1,
+    "VARIANT_SCOPES_ATTITUDE": 1,
+    "VARIANT_SCOPES_PROPULSION": 1,
+    "VARIANT_SCOPES_ACTUATION": 1,
+    "VARIANT_SCOPES_MASS_PROPS": 1,
+    "VARIANT_SCOPES_SLOSH": 1,
+    "VARIANT_SCOPES_ENVIRONMENT": 1,
+    "VARIANT_SCOPES_NAVIGATION": 1,
+    "VARIANT_SCOPES_NAV_ATTITUDE": 1,
+    "VARIANT_SCOPES_FDIR": 1,
+    "VARIANT_LOG": 1
+  },
+  "fixed_step": 0.001,
+  "fsw_period": 0.01,
+  "gusts": true,
+  "target": "arm64",
+  "git_commit": "ef5c7fb",
+  "sensors": true,
+  "fault_injection": "off",
+  "faults": [
+    [
+      0,
+      0,
+      null,
+      null,
+      0,
+      0
+    ]
+  ],
+  "sensor_overrides": {},
+  "sensor_params": {
+    "frame": 0.01,
+    "imu": {
+      "period": 0.002,
+      "noise_reference_period": 0.002,
+      "accel_sigma": [
+        0.00759,
+        0.00843,
+        0.0119
+      ],
+      "gyro_sigma": [
+        0.00137,
+        0.00126,
+        0.000918
+      ],
+      "accel_bias_rw_psd": [
+        9.09E-5,
+        7.77E-5,
+        7.16E-5
+      ],
+      "gyro_bias_rw_psd": [
+        3.52E-6,
+        2.97E-6,
+        4.36E-6
+      ],
+      "accel_fs": 156.9064,
+      "gyro_fs": 34.906585039886593,
+      "mount": [
+        null,
+        null,
+        null
+      ]
+    },
+    "baro": {
+      "period": 0.05,
+      "sigma": 0.1,
+      "bias_noise_psd": 0.001
+    },
+    "lidar": {
+      "period": 0.01,
+      "sigma": 0.02,
+      "r_min": 0.05,
+      "r_max": 40,
+      "azimuth": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "cant": 20,
+      "radius": 0.25,
+      "mount_x": 0.1
+    },
+    "gps": {
+      "period": 0.2,
+      "sigma": [
+        1.5,
+        1.61,
+        4.42
+      ],
+      "vel_sigma": [
+        0.029,
+        0.032,
+        0.023
+      ],
+      "fix": 3,
+      "sats": 12,
+      "antenna": [
+        [
+          0.54921,
+          0.54921
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0.1,
+          -0.1
+        ]
+      ]
+    },
+    "dgps": {
+      "period": 0.1,
+      "sigma": [
+        0.007,
+        0.007,
+        0.012
+      ]
+    },
+    "mag": {
+      "period": 0.02,
+      "sigma": 0.5,
+      "field_ned": [
+        22.6,
+        -2.5,
+        42
+      ]
+    },
+    "seed": 42
+  },
+  "sensor_step": 0.002,
+  "sensor_layout": {
+    "ACCEL": [
+      1,
+      2,
+      3
+    ],
+    "GYRO": [
+      4,
+      5,
+      6
+    ],
+    "BARO": 7,
+    "LIDAR": [
+      8,
+      9,
+      10,
+      11
+    ],
+    "GPS_POS": [
+      12,
+      13,
+      14
+    ],
+    "GPS_FIX": 15,
+    "GPS_SATS": 16,
+    "GPS_AGE": 17,
+    "MAG": [
+      18,
+      19,
+      20
+    ],
+    "GPS_VEL": [
+      21,
+      22,
+      23
+    ],
+    "DGPS": [
+      24,
+      25,
+      26
+    ],
+    "N_MEAS": 26,
+    "S_IMU": 1,
+    "S_BARO": 2,
+    "S_LIDAR": [
+      3,
+      4,
+      5,
+      6
+    ],
+    "S_GPS": 7,
+    "S_MAG": 8,
+    "S_DGPS": 9,
+    "N_SENSORS": 9,
+    "CHANNEL_SENSOR": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      8,
+      8,
+      8,
+      7,
+      7,
+      7,
+      9,
+      9,
+      9
+    ]
+  },
+  "cg_height": 0.34982634416947661,
+  "imu_from_cg": [
+    0,
+    0,
+    0
+  ],
+  "ground": "strut",
+  "touchdown_stop": false,
+  "built": "2026-11-23T17:53:33",
+  "inputs": {
+    "u_fsw": [
+      "thrust_N",
+      "tvc_pitch_rad",
+      "tvc_yaw_rad",
+      "rcs_torque_Nm"
+    ]
+  },
+  "outputs": {
+    "x_fsw": [
+      "pos_n",
+      "pos_e",
+      "pos_d",
+      "vel_n",
+      "vel_e",
+      "vel_d",
+      "p",
+      "q",
+      "r",
+      "q0",
+      "q1",
+      "q2",
+      "q3"
+    ],
+    "sens_meas": [
+      "accel_x",
+      "accel_y",
+      "accel_z",
+      "gyro_x",
+      "gyro_y",
+      "gyro_z",
+      "baro_alt",
+      "lidar_1",
+      "lidar_2",
+      "lidar_3",
+      "lidar_4",
+      "gps_pos_n",
+      "gps_pos_e",
+      "gps_pos_d",
+      "gps_fix",
+      "gps_sats",
+      "gps_age",
+      "mag_x",
+      "mag_y",
+      "mag_z",
+      "gps_vel_n",
+      "gps_vel_e",
+      "gps_vel_d",
+      "dgps_n",
+      "dgps_e",
+      "dgps_d"
+    ],
+    "sens_valid": [
+      "imu",
+      "baro",
+      "lidar_1",
+      "lidar_2",
+      "lidar_3",
+      "lidar_4",
+      "gps",
+      "mag",
+      "dgps"
+    ],
+    "sens_stamp": [
+      "imu",
+      "baro",
+      "lidar_1",
+      "lidar_2",
+      "lidar_3",
+      "lidar_4",
+      "gps",
+      "mag",
+      "dgps"
+    ]
+  }
+}

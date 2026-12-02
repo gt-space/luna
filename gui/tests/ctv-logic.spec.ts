@@ -9,6 +9,9 @@ import {
   deriveFlow,
   diffStatus,
   disabledReason,
+  hopChangeReason,
+  hopChoices,
+  hopSelectReason,
   progressFraction,
 } from '../src/ctv/ctvLogic';
 
@@ -234,5 +237,57 @@ test.describe('telemetry health and progress', () => {
     expect(progressFraction(45, 30)).toBe(1);
     expect(progressFraction(-1, 30)).toBe(0);
     expect(progressFraction(5, 0)).toBe(0);
+  });
+});
+
+test.describe('hop selection', () => {
+  const sets = [
+    { name: '4m', apex_m: 4.007, schedule_end_s: 21, gains: 'lqr_ctv_tuning @ ef5c7fb' },
+    { name: '1m', apex_m: 1.0, schedule_end_s: 15, gains: 'lqr_ctv_tuning @ ef5c7fb' },
+    { name: '2m', apex_m: 2.0, schedule_end_s: 17.48, gains: 'lqr_ctv_tuning @ ef5c7fb' },
+  ];
+
+  test('lists the hops lowest first, keeping the flight computer indices', () => {
+    const choices = hopChoices(status({ gain_sets: sets, gain_set: 0 }));
+    expect(choices.map((c) => c.label)).toEqual(['1 m', '2 m', '4 m']);
+    expect(choices.map((c) => c.index)).toEqual([1, 2, 0]);
+    expect(choices.find((c) => c.active)?.name).toBe('4m');
+    expect(choices[1].detail).toBe('apex 2.00 m, 17.5 s');
+  });
+
+  test('a flight computer without gain sets shows no selector', () => {
+    expect(hopChoices(status())).toEqual([]);
+  });
+
+  test('another hop can be chosen while idle or landed', () => {
+    for (const mode of ['Idle', 'Landed'] as const) {
+      expect(hopSelectReason(1, status({ mode, gain_sets: sets, gain_set: 0 }), live)).toBeUndefined();
+    }
+  });
+
+  test('not in flight, armed or safed, nor the one already selected', () => {
+    for (const mode of ['Flight', 'AbortLand', 'Armed', 'Safed', 'Off'] as const) {
+      expect(hopSelectReason(1, status({ mode, gain_sets: sets, gain_set: 0 }), live)).toBeDefined();
+    }
+    expect(hopSelectReason(0, status({ gain_sets: sets, gain_set: 0 }), live)).toContain('already selected');
+  });
+
+  test('the dropdown is enabled only when some other hop could be chosen', () => {
+    expect(hopChangeReason(status({ gain_sets: sets, gain_set: 2 }), live)).toBeUndefined();
+    expect(hopChangeReason(status({ mode: 'Flight', gain_sets: sets, gain_set: 2 }), live)).toContain('on the ground');
+    expect(hopChangeReason(status({ gain_sets: sets.slice(0, 1), gain_set: 0 }), live)).toContain('Only one hop');
+    expect(hopChangeReason(status(), live)).toContain('Only one hop');
+  });
+
+  test('more hops show up as they are loaded, lowest first', () => {
+    const more = [...sets, { name: '0.5m', apex_m: 0.5, schedule_end_s: 12, gains: 'g' }, { name: '3m', apex_m: 3, schedule_end_s: 19.4, gains: 'g' }];
+    expect(hopChoices(status({ gain_sets: more, gain_set: 0 })).map((c) => c.label)).toEqual(['0.5 m', '1 m', '2 m', '3 m', '4 m']);
+  });
+
+  test('not without fresh telemetry or a connection', () => {
+    const idle = status({ gain_sets: sets, gain_set: 0 });
+    expect(hopSelectReason(1, idle, { ...live, fresh: false })).toBeDefined();
+    expect(hopSelectReason(1, idle, { ...live, connected: false })).toBeDefined();
+    expect(hopSelectReason(1, idle, { ...live, sourceCarriesCtv: false })).toBeDefined();
   });
 });

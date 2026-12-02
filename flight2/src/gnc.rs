@@ -434,6 +434,24 @@ impl Gnc {
         }
     }
 
+    /// Flies `controller` (another gain schedule) from the next start. Only on
+    /// the ground with nothing latched: idle, or landed after a flight (which
+    /// it then leaves for idle, as a re-arm does). Refused armed, flying and
+    /// safed, and the controller is not changed.
+    pub fn set_controller(&mut self, controller: CtvLqrController) -> Result<(), String> {
+        match self.mode {
+            Mode::Idle | Mode::Landed => {
+                self.controller = controller;
+                self.reset();
+
+                Ok(())
+            }
+            mode => Err(format!(
+                "the gains can only change on the ground while idle or landed, not {mode:?}"
+            )),
+        }
+    }
+
     /// Back to idle after a landing or a terminate, ready to arm again. Not
     /// allowed while flying.
     pub fn reset(&mut self) {

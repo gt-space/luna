@@ -163,6 +163,16 @@ export interface CtvSample {
   command: number[],
 }
 
+// mirrors common::comm::ctv::CtvGainSet: one gain schedule (hop) the flight computer can fly
+export interface CtvGainSet {
+  /** "1m" for hops/1m/gains */
+  name: string,
+  apex_m: number,
+  schedule_end_s: number,
+  /** controller @ hopper commit */
+  gains: string,
+}
+
 // mirrors common::comm::ctv::CtvStatus
 export interface CtvStatus {
   mode: CtvMode,
@@ -179,6 +189,10 @@ export interface CtvStatus {
   fault: string,
   last_event: string,
   gains: string,
+  /** absent from a flight computer that predates hop selection */
+  gain_sets?: CtvGainSet[],
+  /** index in gain_sets of the schedule a start flies */
+  gain_set?: number,
   missed_ticks: number,
   preflight: CtvCheck[],
   can_start: boolean,
@@ -905,6 +919,18 @@ export async function sendRecoGuiCommand(ip: string, command: RecoGuiCommandRequ
 // flight computer through servo. ok means servo forwarded it, not that the
 // flight computer acted on it: watch ctv status for that.
 export async function sendCtvCommand(ip: string, command: CtvOperatorCommand): Promise<{ ok: boolean, error?: string }> {
+  return postCtvCommand(ip, command);
+}
+
+// function to choose the gain schedule (hop) the next start flies: an index
+// into the status's gain_sets. The flight computer takes it only on the ground
+// (idle or landed); watch gain_set in the status for whether it did.
+export async function sendCtvGainSelection(ip: string, index: number): Promise<{ ok: boolean, error?: string }> {
+  return postCtvCommand(ip, { select_gains: index });
+}
+
+async function postCtvCommand(ip: string, command: CtvOperatorCommand | { select_gains: number }): Promise<{ ok: boolean, error?: string }> {
+  const name = JSON.stringify(command);
   try {
     const response = await fetch(`http://${ip}:${SERVER_PORT}/operator/ctv-command`, {
       headers: new Headers({ 'Content-Type': 'application/json'}),
@@ -912,11 +938,11 @@ export async function sendCtvCommand(ip: string, command: CtvOperatorCommand): P
       body: JSON.stringify({ command }),
     });
     if (response.ok) {
-      console.log('ctv command ' + command + ': success');
+      console.log('ctv command ' + name + ': success');
       return { ok: true };
     }
     const body = await response.text();
-    console.log('ctv command ' + command + ': ' + response.status);
+    console.log('ctv command ' + name + ': ' + response.status);
     return { ok: false, error: body || `HTTP ${response.status}` };
   } catch (e) {
     return { ok: false, error: `could not reach servo: ${e}` };

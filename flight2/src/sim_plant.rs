@@ -106,8 +106,9 @@ pub(crate) struct SimPlantConfig {
     pub heading_offset_deg: f64,
     /// Where the navigation frame puts the pad, NED, m
     pub origin_offset: [f64; 3],
-    /// The vehicle reference point relative to the IMU, body axes, m
-    pub imu_lever: [f64; 3],
+    /// The vehicle reference point relative to the IMU, body axes, m, over
+    /// the bench config's `imu_lever_m`
+    pub imu_lever: Option<[f64; 3]>,
     /// Give the plant the roll torque even though no fan is driven
     pub rcs: bool,
     /// Faults to inject, by mission time
@@ -194,7 +195,10 @@ fn run_inner(config: SimPlantConfig, ec: Option<EcLinkHandle>) -> Result<i32, St
     let gains = Gains::load(&config.gains, &policy)?;
     let t_end = gains.t_end + SCHEDULE_MARGIN;
     let controller = gains.controller;
-    let lever = Vector3::from(config.imu_lever);
+    let bench = BenchConfig::load(config.config.as_deref())?;
+    // the vehicle's lever, unless the run asks for another (a what-if)
+    let imu_lever = config.imu_lever.unwrap_or(bench.imu_lever_m);
+    let lever = Vector3::from(imu_lever);
     let gnc_config = GncConfig {
         lever_body: lever,
         ..GncConfig::default()
@@ -228,7 +232,6 @@ fn run_inner(config: SimPlantConfig, ec: Option<EcLinkHandle>) -> Result<i32, St
     let mut plan = FaultPlan::new(config.faults.clone());
     let mut exit_code = 0;
     let mut auto_started = false;
-    let bench = BenchConfig::load(config.config.as_deref())?;
     let caps = bench.caps;
     let allocation = bench.allocation();
     let (center, stroke) = allocation.tvc_center_and_stroke_mm();
@@ -266,7 +269,7 @@ fn run_inner(config: SimPlantConfig, ec: Option<EcLinkHandle>) -> Result<i32, St
         "sim-plant: nav frame: heading offset {} deg, pad at {:?} m, IMU lever {:?} m; roll torque {}",
         config.heading_offset_deg,
         config.origin_offset,
-        config.imu_lever,
+        imu_lever,
         if config.rcs {
             "given to the plant"
         } else {

@@ -2,7 +2,7 @@
 //! and the sensors read with the vehicle at rest on its legs. Prints; it asserts
 //! only what holds for any plant.
 //!
-//!   HOPPER_PLANT_CODE=<hopper>/.../plant_strut cargo test -p hopper_plant \
+//!   HOPPER_PLANT_CODE=$PWD/sitl/hopper_plant/plants/plant_strut cargo test -p hopper_plant \
 //!       --test ground_rest -- --nocapture
 
 use hopper_plant::{layout, Error, Plant, HAS_SENSORS};

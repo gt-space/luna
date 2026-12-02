@@ -86,10 +86,16 @@ pub fn print(sections: &[Section], config: &RuntimeConfig) {
             Section::Controller => match &config.guidance {
                 Some(g) => {
                     println!("flight logic: on (--gnc-gains)");
-                    println!("gains: {}", g.gains_dir.display());
+                    for dir in &g.gains_dirs {
+                        println!("gains from: {}", dir.display());
+                    }
+                    println!(
+                        "gain set at start: {}",
+                        g.initial_gains.as_deref().unwrap_or("the lowest hop")
+                    );
                     println!("vehicle config: {}", g.vehicle_config.display());
                     println!("allow dirty gains: {}", g.allow_dirty);
-                    println!("IMU to reference point (body, m): {:?}", g.imu_lever);
+                    println!("IMU to reference point (body, m): the vehicle config's imu_lever_m");
                     println!("control period: {:?}", crate::guidance::PERIOD);
                     println!("thresholds: {:#?}", crate::gnc::GncConfig::default());
                 }

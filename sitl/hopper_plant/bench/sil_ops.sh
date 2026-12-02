@@ -4,7 +4,10 @@
 # plant, through the real engine-controller firmware logic, operated the way the
 # GUI operates it.
 #
-#   HOPPER_BUILD=<hopper>/sims/hopper_6dof_sizer/fsw_bridge/build ./sil_ops.sh [name-filter]
+#   ./sil_ops.sh [name-filter]
+#
+# The plant (sitl/hopper_plant/plants/plant) and the gains (hops/4m/gains) are in
+# this repo; HOPPER_PLANT_CODE and GAINS_DIR fly others instead.
 #
 # Processes, all on this machine:
 #
@@ -28,15 +31,9 @@ set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LUNA="$(cd "$HERE/../../.." && pwd)"
-HOPPER_BUILD="${HOPPER_BUILD:?set HOPPER_BUILD to the fsw_bridge/build folder of the hopper repo}"
-PLANT="${HOPPER_PLANT_CODE:-}"
-if [ -z "$PLANT" ]; then
-  for candidate in "$HOPPER_BUILD/plant" "$HOPPER_BUILD/verify/plant"; do
-    [ -f "$candidate/plant.json" ] && PLANT="$candidate" && break
-  done
-fi
-[ -f "$PLANT/plant.json" ] || { echo "no plant.json under $HOPPER_BUILD (set HOPPER_PLANT_CODE)" >&2; exit 2; }
-GAINS="${GAINS_DIR:-$HOPPER_BUILD/gains/ctv}"
+PLANT="${HOPPER_PLANT_CODE:-$HERE/../plants/plant}"
+[ -f "$PLANT/plant.json" ] || { echo "no plant.json in $PLANT" >&2; exit 2; }
+GAINS="${GAINS_DIR:-$HERE/../hops/4m/gains}"
 CONFIG="${SIL_CONFIG:-$HERE/sil.json}"
 FILTER="${1:-}"
 WORK="$(mktemp -d)"
@@ -77,8 +74,9 @@ OPS="$TARGET/ctv_ops"
 # receiver and IMU on the vehicle.
 python3 "$HERE/nav_config.py" "$PLANT/plant.json" > "$WORK/nav.json" || exit 2
 # The filter's origin is the IMU; the flight logic transforms its state to the
-# controller's reference point (the CG) by this lever
-LEVER="$(python3 "$HERE/nav_config.py" "$PLANT/plant.json" --lever)" || exit 2
+# controller's reference point (the CG) by the lever in the vehicle config
+# (imu_lever_m), which nav_config.py fills in for this plant
+python3 "$HERE/nav_config.py" "$PLANT/plant.json" --vehicle-config "$CONFIG" > "$WORK/vehicle.json" || exit 2
 
 pass=0 fail=0 total=0
 
@@ -108,8 +106,8 @@ run_one() {
     echo $! > bridge.pid
     sleep 1
     FC_EC_ADDRESS=127.0.0.1:8378 FC_SERVO_ADDRESS=127.0.0.1:5025 \
-      "$FC" desktop --sil-feed 5600 --gnc-gains "$GAINS" --gnc-vehicle-config "$CONFIG" \
-      --gnc-allow-dirty --gnc-imu-lever="$LEVER" --shadow-nav-config "$WORK/nav.json" --disable-file-logging \
+      "$FC" desktop --sil-feed 5600 --gnc-gains "$GAINS" --gnc-vehicle-config "$WORK/vehicle.json" \
+      --gnc-allow-dirty --shadow-nav-config "$WORK/nav.json" --disable-file-logging \
       --log-dirs "$dir/logs" ${FC_EXTRA:-} > fc.log 2>&1 &
     echo $! > fc.pid
     "$OPS" --servo 127.0.0.1:7200 $ops_args > ops.log 2>&1

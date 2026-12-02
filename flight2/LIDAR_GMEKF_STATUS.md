@@ -104,7 +104,7 @@ facts should be rechecked separately before acting on them.
    config with `height_com` is rejected, so no COM-relative value is read as
    IMU-relative by accident), and the vehicle state the controller flies is
    the IMU's transformed to the reference point by the lever arm in the flight
-   logic (`GncConfig::lever_body`, `--gnc-imu-lever`). The model's maths is
+   logic (`GncConfig::lever_body`, from the vehicle config's `imu_lever_m`). The model's maths is
    unchanged; only what the values are relative to.
 2. **Measure all four mounts and height.** Obtain each beam direction and
    sensor position in the agreed body frame, confirm COM height and physical

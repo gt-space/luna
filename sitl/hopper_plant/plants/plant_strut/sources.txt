@@ -1,0 +1,5 @@
+hopper_6dof.c
+hopper_6dof_data.c
+rtGetInf.c
+rtGetNaN.c
+rt_nonfinite.c

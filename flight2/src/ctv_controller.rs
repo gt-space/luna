@@ -267,6 +267,12 @@ impl CtvLqrController {
         self.tgrid[self.n - 1]
     }
 
+    /// The highest point of the reference above the pad, m (NED: the most
+    /// negative down).
+    pub fn apex_m(&self) -> f64 {
+        (0..self.n).map(|i| -self.xref[(i, 2)]).fold(0.0, f64::max)
+    }
+
     /// The reference state at schedule time `t`: position NED (3), velocity
     /// NED (3), body rates (3) and the interpolated, normalized attitude (4).
     /// Before the schedule it is the first row and after it the last.

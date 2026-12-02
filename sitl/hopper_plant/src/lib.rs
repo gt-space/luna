@@ -146,7 +146,7 @@ impl std::fmt::Display for Error {
             Error::InUse => write!(f, "the plant is already in use"),
             Error::NotBuilt => write!(
                 f,
-                "built without the plant: set HOPPER_PLANT_CODE to build_plant_c's output and rebuild"
+                "built without the plant: set HOPPER_PLANT_CODE to a plant folder (sitl/hopper_plant/plants/plant or plants/plant_strut) and rebuild"
             ),
             Error::Model(e) => write!(f, "plant model error: {e}"),
         }

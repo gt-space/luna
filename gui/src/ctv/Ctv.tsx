@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/tauri";
 import { appWindow } from "@tauri-apps/api/window";
@@ -18,6 +18,7 @@ import {
   isConnected,
   selectTelemetrySource,
   sendCtvCommand,
+  sendCtvGainSelection,
   serverIp,
 } from "../comm";
 import {
@@ -33,6 +34,8 @@ import {
   deriveFlow,
   diffStatus,
   ecIs,
+  hopChangeReason,
+  hopChoices,
   isFlying,
   progressFraction,
 } from "./ctvLogic";
@@ -373,10 +376,99 @@ function Checklist() {
   );
 }
 
+// A hop selection that was sent and not yet seen in the status.
+const [hopRequest, setHopRequest] = createSignal<{ index: number, label: string } | null>(null);
+
+createEffect(() => {
+  const request = hopRequest();
+  if (request === null || !haveStatus()) return;
+  if ((ctv().gain_set ?? 0) === request.index) {
+    addLog("operator", `Acknowledged: fly the ${request.label} hop`);
+    setHopRequest(null);
+  }
+});
+
+async function selectHop(index: number, label: string) {
+  const ip = serverIp() as string;
+  setHopRequest({ index, label });
+  addLog("operator", `Sent: fly the ${label} hop`);
+
+  const result = await sendCtvGainSelection(ip, index);
+  if (!result.ok) {
+    addLog("operator", `FAILED: fly the ${label} hop: ${result.error ?? "refused"}`);
+    setHopRequest(null);
+    return;
+  }
+
+  setTimeout(() => {
+    const request = hopRequest();
+    if (request !== null && request.index === index) {
+      addLog("operator", `No effect: fly the ${label} hop (${ctv().last_event || "no reason given"})`);
+      setHopRequest(null);
+    }
+  }, ACK_TIMEOUT_MS);
+}
+
+function HopSelector() {
+  const choices = () => hopChoices(ctv());
+  // Memos, so the dropdown's value and disabled state are written only when they change:
+  // status frames arrive many times a second, and rewriting them could disturb an open list.
+  const activeValue = createMemo(() => String(choices().find((choice) => choice.active)?.index ?? ""));
+  const blockedReason = createMemo(() => hopChangeReason(ctv(), flowContext()));
+  const disabled = createMemo(() => blockedReason() !== undefined || hopRequest() !== null);
+  const activeDetail = createMemo(() => choices().find((choice) => choice.active)?.detail ?? "");
+
+  function onPick(event: Event & { currentTarget: HTMLSelectElement }) {
+    const select = event.currentTarget;
+    const picked = choices().find((choice) => String(choice.index) === select.value);
+    // The dropdown always shows the hop the flight computer has selected: put it back
+    // until the status says the new one took ("Switching to ..." shows meanwhile).
+    select.value = activeValue();
+    if (picked !== undefined && !picked.active) selectHop(picked.index, picked.label);
+  }
+
+  return (
+    <Show when={choices().length > 0}>
+      <div class="ctv-hop" data-testid="ctv-hop">
+        <label class="ctv-hop-title" for="ctv-hop-select">Hop</label>
+        <div class="ctv-hop-row">
+          <select
+            id="ctv-hop-select"
+            data-testid="ctv-hop-select"
+            class="ctv-hop-select"
+            value={activeValue()}
+            disabled={disabled()}
+            title={blockedReason() ?? "The hop the next start flies"}
+            onChange={onPick}
+          >
+            {/* Index, not For: the choices are rebuilt from every status frame, and For would
+                replace the options each time */}
+            <Index each={choices()}>
+              {(choice) => <option value={String(choice().index)}>{choice().label}</option>}
+            </Index>
+          </select>
+          <span class="ctv-hop-detail" data-testid="ctv-hop-detail">{activeDetail()}</span>
+        </div>
+        <Show
+          when={hopRequest()}
+          fallback={
+            <Show when={blockedReason() !== undefined && !isFlying(ctv().mode)}>
+              <div class="ctv-reason">{blockedReason()}</div>
+            </Show>
+          }
+        >
+          {(request) => <div class="ctv-hop-pending" data-testid="ctv-hop-pending">Switching to the {request().label} hop...</div>}
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
 function Operations() {
   return (
     <div class="ctv-card">
       <div class="ctv-card-title">Operations</div>
+      <HopSelector />
       <div class="ctv-steps">
         <For each={STEPS}>
           {(step) => <div class={`ctv-step ctv-step-${stepState(step.stage)}`}>{step.label}</div>}
@@ -391,9 +483,11 @@ function Operations() {
       </Show>
       <Show when={flow().secondary.length > 0}>
         <div class="ctv-secondary-row">
-          <For each={flow().secondary}>
-            {(spec) => <ActionButton spec={spec} tone="secondary" testId={`ctv-${spec.command}`} />}
-          </For>
+          {/* Index, not For: deriveFlow builds new specs from every status frame, and For would
+              replace these buttons each time, so a click never landed (as on the hop row) */}
+          <Index each={flow().secondary}>
+            {(spec) => <ActionButton spec={spec()} tone="secondary" testId={`ctv-${spec().command}`} />}
+          </Index>
         </div>
       </Show>
 

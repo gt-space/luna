@@ -1076,6 +1076,11 @@ fn handle_ctv_command(
 
             ec_request(ec_link::Request::Terminate);
         }
+        // which hop the next start flies; the flight logic refuses it unless idle or landed
+        Command::SelectGains(index) => match guidance {
+            Some(guidance) => guidance.request(guidance::Request::SelectGains(index)),
+            None => eprintln!("CTV gain selection refused: the flight logic is not running (--gnc-gains)."),
+        },
     }
 }
 

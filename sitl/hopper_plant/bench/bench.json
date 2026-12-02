@@ -6,5 +6,6 @@
     "max_angle_deg": 8.0,
     "pitch": { "r_m": 0.05, "d_m": 0.12, "centered_length_m": 0.13, "retracted_length_m": 0.1165, "stroke_m": 0.0269, "inverted": false },
     "yaw":   { "r_m": 0.05, "d_m": 0.12, "centered_length_m": 0.13, "retracted_length_m": 0.1165, "stroke_m": 0.0269, "inverted": false }
-  }
+  },
+  "imu_lever_m": [0.0, 0.0, 0.0]
 }

@@ -157,15 +157,16 @@ pub async fn send_reco_gui_command(
 /// Request body for CTV operations commands.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct CtvCommandRequest {
-    /// The snake_case name of a `CtvOperatorCommand`, for example
-    /// `"start_flight"`.
-    command: String,
+    /// A `CtvOperatorCommand` as serde writes it: the snake_case name of one
+    /// without data, for example `"start_flight"`, or an object for one with,
+    /// `{"select_gains": 1}`.
+    command: serde_json::Value,
 }
 
-/// Parses the name of a CTV operator command. Unknown names are a bad request.
-fn parse_ctv_command(name: &str) -> server::Result<CtvOperatorCommand> {
-    serde_json::from_value(serde_json::Value::String(name.to_owned()))
-        .map_err(|_| bad_request(format!("unrecognized ctv command: {name}")))
+/// Parses a CTV operator command. Unknown ones are a bad request.
+fn parse_ctv_command(command: &serde_json::Value) -> server::Result<CtvOperatorCommand> {
+    serde_json::from_value(command.clone())
+        .map_err(|_| bad_request(format!("unrecognized ctv command: {command}")))
 }
 
 /// Route handler to forward a CTV operations command (arm EC, start flight,
@@ -292,18 +293,56 @@ mod tests {
         );
     }
 
+    /// Every command as the GUI sends it, with what it must parse to.
+    fn all_commands() -> Vec<(serde_json::Value, CtvOperatorCommand)> {
+        let mut all: Vec<_> = ALL_COMMANDS
+            .iter()
+            .map(|(name, command)| (serde_json::json!(name), *command))
+            .collect();
+
+        all.push((
+            serde_json::json!({ "select_gains": 2 }),
+            CtvOperatorCommand::SelectGains(2),
+        ));
+        all
+    }
+
     #[test]
     fn every_command_name_parses() {
-        for (name, command) in ALL_COMMANDS {
-            assert_eq!(parse_ctv_command(name).unwrap(), command, "{name}");
+        for (name, command) in all_commands() {
+            assert_eq!(parse_ctv_command(&name).unwrap(), command, "{name}");
         }
     }
 
     #[test]
+    fn the_gain_selection_parses_as_the_gui_sends_it() {
+        let request: CtvCommandRequest =
+            serde_json::from_str(r#"{ "command": { "select_gains": 0 } }"#).unwrap();
+        assert_eq!(
+            parse_ctv_command(&request.command).unwrap(),
+            CtvOperatorCommand::SelectGains(0)
+        );
+    }
+
+    #[test]
     fn unknown_commands_are_a_bad_request() {
-        for name in ["", "StartFlight", "start-flight", "fly", "arm_ec "] {
-            let error = parse_ctv_command(name).unwrap_err();
-            assert_eq!(status_of(error), StatusCode::BAD_REQUEST, "{name:?}");
+        let bad = [
+            serde_json::json!(""),
+            serde_json::json!("StartFlight"),
+            serde_json::json!("start-flight"),
+            serde_json::json!("fly"),
+            serde_json::json!("arm_ec "),
+            serde_json::json!("select_gains"),
+            serde_json::json!({ "select_gains": 256 }),
+            serde_json::json!({ "select_gains": -1 }),
+            serde_json::json!({ "select_gains": "1m" }),
+            serde_json::json!({ "start_flight": 1 }),
+            serde_json::json!(3),
+        ];
+
+        for command in bad {
+            let error = parse_ctv_command(&command).unwrap_err();
+            assert_eq!(status_of(error), StatusCode::BAD_REQUEST, "{command}");
         }
     }
 
@@ -313,7 +352,7 @@ mod tests {
         let result = send_ctv_command(
             State(server.shared.clone()),
             Json(CtvCommandRequest {
-                command: "self_destruct".to_owned(),
+                command: serde_json::json!("self_destruct"),
             }),
         )
         .await;
@@ -327,7 +366,7 @@ mod tests {
         let result = send_ctv_command(
             State(server.shared.clone()),
             Json(CtvCommandRequest {
-                command: "terminate".to_owned(),
+                command: serde_json::json!("terminate"),
             }),
         )
         .await;
@@ -352,12 +391,10 @@ mod tests {
             client.unwrap(),
         ));
 
-        for (name, command) in ALL_COMMANDS {
+        for (name, command) in all_commands() {
             send_ctv_command(
                 State(server.shared.clone()),
-                Json(CtvCommandRequest {
-                    command: name.to_owned(),
-                }),
+                Json(CtvCommandRequest { command: name }),
             )
             .await
             .unwrap();

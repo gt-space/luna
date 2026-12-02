@@ -1,7 +1,8 @@
-//! Every value the sim-plant bench test may need to change at the bench,
-//! read from one JSON file at startup (`--sim-config`), so nothing needs a
-//! rebuild: the caps on what reaches the EC, the EDF and RCS fan thrusts,
-//! the ESC throttle map and the PA-12 mounting geometry.
+//! Every value of the vehicle that may need to change at the bench, read from
+//! one JSON file at startup (the flight computer's `--gnc-vehicle-config`, the
+//! sim-plant bench's `--sim-config`), so nothing needs a rebuild: the caps on
+//! what reaches the EC, the EDF and RCS fan thrusts, the ESC throttle map, the
+//! PA-12 mounting geometry and where the IMU sits relative to the CG.
 //!
 //! Any field left out keeps its default; unknown fields and out-of-range
 //! values are rejected with the field's name. Defaults are the hopper sim's
@@ -18,7 +19,8 @@
 //!     "pitch": { "r_m": 0.05, "d_m": 0.12, "centered_length_m": 0.13,
 //!                "retracted_length_m": 0.1165, "stroke_m": 0.0269, "inverted": false },
 //!     "yaw":   { "...": "same fields" }
-//!   }
+//!   },
+//!   "imu_lever_m": [0.0, 0.0, 0.0]
 //! }
 //! ```
 
@@ -45,7 +47,16 @@ pub(crate) struct BenchConfig {
     pub edf: Edf,
     pub rcs: Rcs,
     pub tvc: Tvc,
+    /// The controller's reference point (the CG) relative to the IMU, body
+    /// axes X, Y, Z (x up), m. The navigation filter's position is the IMU's;
+    /// the flight logic moves it to the CG by this lever. Default zero: the
+    /// IMU at the CG, as hopper's sensor models put it. Measure it on the
+    /// vehicle.
+    pub imu_lever_m: [f64; 3],
 }
+
+/// The largest lever accepted, m: anything longer is a typo, not the vehicle.
+const MAX_IMU_LEVER_M: f64 = 2.0;
 
 /// Limits on what reaches the EC. The plant never sees them: it flies the
 /// controller's own command, so the flight stays nominal.
@@ -252,6 +263,13 @@ impl BenchConfig {
         }
         self.tvc.pitch.check("pitch")?;
         self.tvc.yaw.check("yaw")?;
+        for (axis, v) in ["x", "y", "z"].into_iter().zip(self.imu_lever_m) {
+            if !(v.is_finite() && v.abs() <= MAX_IMU_LEVER_M) {
+                return Err(format!(
+                    "imu_lever_m.{axis} must be within -{MAX_IMU_LEVER_M}..{MAX_IMU_LEVER_M} m (got {v})"
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -318,6 +336,10 @@ impl BenchConfig {
                 axis(&self.tvc.pitch)
             ),
             format!("     yaw (A2) {}", axis(&self.tvc.yaw)),
+            format!(
+                "IMU lever (CG relative to the IMU, body x up): [{:.4}, {:.4}, {:.4}] m",
+                self.imu_lever_m[0], self.imu_lever_m[1], self.imu_lever_m[2]
+            ),
         ]
     }
 }
@@ -373,6 +395,22 @@ mod tests {
         let config: BenchConfig = serde_json::from_str(json).map_err(|e| e.to_string())?;
         config.check()?;
         Ok(config)
+    }
+
+    #[test]
+    fn the_imu_lever_comes_from_the_file_and_defaults_to_zero() {
+        assert_eq!(parse("{}").unwrap().imu_lever_m, [0.0; 3]);
+        assert_eq!(
+            parse(r#"{ "imu_lever_m": [-0.3, 0.02, -0.01] }"#).unwrap().imu_lever_m,
+            [-0.3, 0.02, -0.01]
+        );
+    }
+
+    #[test]
+    fn an_imu_lever_that_cannot_be_the_vehicle_is_refused_by_name() {
+        let error = parse(r#"{ "imu_lever_m": [0.0, 3.5, 0.0] }"#).unwrap_err();
+        assert!(error.contains("imu_lever_m.y"), "{error}");
+        assert!(parse(r#"{ "imu_lever_m": [0.0, 0.0] }"#).is_err(), "three values");
     }
 
     #[test]

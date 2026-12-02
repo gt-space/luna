@@ -228,7 +228,7 @@ all four IDs; each beam must be a unit direction in body axes, sensor position
 is relative to the IMU, which is the filter's origin, and `height_imu` is the
 IMU's height above the ground when the state's down coordinate is zero (on the
 pad). The state is the IMU's: the flight logic transforms it to the controller's
-reference point with the lever arm (`--gnc-imu-lever`), and the GPS antenna's
+reference point with the lever arm (`imu_lever_m` in the vehicle config, `--gnc-vehicle-config`), and the GPS antenna's
 `gps_lever_arm` is from the IMU too:
 
 ```json

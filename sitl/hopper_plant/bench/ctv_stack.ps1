@@ -12,10 +12,11 @@
   open Views > CTV. One flight per start; "restart" before the next one.
 
 .EXAMPLE
-  .\ctv_stack.ps1 start -HopperBuild C:\Users\me\Documents\GitHub\hopper\sims\hopper_6dof_sizer\fsw_bridge\build
+  .\ctv_stack.ps1 start              # the 4 m hop
+  .\ctv_stack.ps1 restart -Hop 1     # the 1 m hop
 
-.EXAMPLE
-  $env:HOPPER_BUILD = 'C:\...\fsw_bridge\build'; .\ctv_stack.ps1 restart
+  Everything it flies is in this repo: the plant (sitl\hopper_plant\plants\plant_strut)
+  and the hop's gains (sitl\hopper_plant\hops\<h>m\gains).
 
 .EXAMPLE
   .\ctv_stack.ps1 status
@@ -32,10 +33,14 @@ param(
   [Parameter(Position = 1)]
   [string]$Log = 'fc',
 
-  # the hopper repo's fsw_bridge\build folder (default: the HOPPER_BUILD environment variable)
-  [string]$HopperBuild = $env:HOPPER_BUILD,
+  # the hop to fly, in metres: its gains are sitl\hopper_plant\hops\<Hop>m\gains
+  [ValidateSet('1', '2', '4')]
+  [string]$Hop = '4',
 
-  # a plant folder other than the default (plant_strut, plant, verify\plant under HopperBuild)
+  # a gains folder other than the hop's
+  [string]$GainsDir = $env:GAINS_DIR,
+
+  # a plant folder other than this repo's sitl\hopper_plant\plants\plant_strut
   [string]$PlantCode = $env:HOPPER_PLANT_CODE,
 
   # the WSL distribution (default: your default distribution)
@@ -71,10 +76,8 @@ $script = ConvertTo-WslPath (Join-Path $PSScriptRoot 'ctv_stack.sh')
 # The environment the script reads, passed through `env` so nothing depends on the WSL profile
 $envArgs = @()
 if ($Action -in @('start', 'restart')) {
-  if (-not $HopperBuild) {
-    throw 'give -HopperBuild <hopper>\sims\hopper_6dof_sizer\fsw_bridge\build (or set $env:HOPPER_BUILD)'
-  }
-  $envArgs += "HOPPER_BUILD=$(ConvertTo-WslPath $HopperBuild)"
+  if (-not $GainsDir) { $GainsDir = Join-Path $PSScriptRoot "..\hops\$($Hop)m\gains" }
+  $envArgs += "GAINS_DIR=$(ConvertTo-WslPath $GainsDir)"
   if ($PlantCode) { $envArgs += "HOPPER_PLANT_CODE=$(ConvertTo-WslPath $PlantCode)" }
   if ($TruthNav) { $envArgs += 'SIL_TRUTH_NAV=1' }
   if ($SkipBuild) { $envArgs += 'SKIP_BUILD=1' }

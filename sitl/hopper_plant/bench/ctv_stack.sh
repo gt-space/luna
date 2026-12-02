@@ -2,17 +2,17 @@
 # Starts, stops and inspects the simulated CTV stack the GUI connects to:
 # servo, the EC logic (sil_ec), the plant bridge and the flight computer.
 #
-#   HOPPER_BUILD=<hopper>/sims/hopper_6dof_sizer/fsw_bridge/build ./ctv_stack.sh start
+#   ./ctv_stack.sh start
 #   ./ctv_stack.sh status | stop | restart | logs [servo|ec|bridge|fc] | gui
 #
 # After `start`, open the GUI: connect to servo at 127.0.0.1, pick the Umbilical
 # telemetry source, open Views > CTV. One flight per start: the simulated vehicle
 # is not reset after landing, so `restart` before the next one.
 #
-# Environment (all optional except HOPPER_BUILD for start/restart):
-#   HOPPER_BUILD       the hopper repo's fsw_bridge/build (holds gains/ctv and the plant)
-#   HOPPER_PLANT_CODE  the plant folder to use (default: plant_strut, plant or verify/plant under HOPPER_BUILD)
-#   GAINS_DIR          the gains folder (default: $HOPPER_BUILD/gains/ctv)
+# Environment (all optional):
+#   HOPPER_PLANT_CODE  the plant folder to use (default: this repo's sitl/hopper_plant/plants/plant_strut)
+#   GAINS_DIR          the gains flown first (default: this repo's sitl/hopper_plant/hops/4m/gains);
+#                      the other hops' gains are loaded too, to pick on the CTV page
 #   CTV_STACK_DIR      where logs, pid files and the built sil_ec go (default: $HOME/ctv_stack);
 #                      start refuses a folder that holds anything else, and only replaces
 #                      the files it writes there
@@ -99,7 +99,7 @@ claim_dir() {
       [ -e "$entry" ] || continue
       name="$(basename "$entry")"
       case "$name" in
-        home|logs|ec|pids|servo.log|ec.log|bridge.log|fc.log|bridge.csv|nav.json) ;;
+        home|logs|ec|pids|servo.log|ec.log|bridge.log|fc.log|bridge.csv|nav.json|vehicle.json) ;;
         *) ours= ;;
       esac
     done
@@ -109,18 +109,11 @@ claim_dir() {
 }
 
 start_stack() {
-  [ -n "${HOPPER_BUILD:-}" ] || die "set HOPPER_BUILD to the hopper repo's fsw_bridge/build folder"
-  HOPPER_BUILD="$(abspath "$HOPPER_BUILD")"
-  local plant=""
-  [ -n "${HOPPER_PLANT_CODE:-}" ] && plant="$(abspath "$HOPPER_PLANT_CODE")"
-  if [ -z "$plant" ]; then
-    for c in "$HOPPER_BUILD/plant_strut" "$HOPPER_BUILD/plant" "$HOPPER_BUILD/verify/plant"; do
-      [ -f "$c/plant.json" ] && plant="$c" && break
-    done
-  fi
-  [ -f "$plant/plant.json" ] || die "no plant.json under $HOPPER_BUILD (set HOPPER_PLANT_CODE)"
+  local plant
+  plant="$(abspath "${HOPPER_PLANT_CODE:-$HERE/../plants/plant_strut}")"
+  [ -f "$plant/plant.json" ] || die "no plant.json in $plant (set HOPPER_PLANT_CODE)"
   local gains
-  gains="$(abspath "${GAINS_DIR:-$HOPPER_BUILD/gains/ctv}")"
+  gains="$(abspath "${GAINS_DIR:-$HERE/../hops/4m/gains}")"
   [ -d "$gains" ] || die "no gains folder at $gains"
   command -v cargo >/dev/null || die "cargo not found (install Rust, see rust-toolchain.toml)"
 
@@ -129,7 +122,7 @@ start_stack() {
   # Clear only what this script writes, and only in a folder claim_dir has shown is
   # ours. The built sil_ec in $D/ec is kept so SKIP_BUILD can reuse it.
   rm -rf "$D/home" "$D/logs" "$PIDS"
-  rm -f "$D/servo.log" "$D/ec.log" "$D/bridge.log" "$D/fc.log" "$D/bridge.csv" "$D/nav.json"
+  rm -f "$D/servo.log" "$D/ec.log" "$D/bridge.log" "$D/fc.log" "$D/bridge.csv" "$D/nav.json" "$D/vehicle.json"
   mkdir -p "$D/home" "$D/logs" "$D/ec" "$PIDS"
   cd "$D" || exit 2
   export HOPPER_PLANT_CODE="$plant"
@@ -148,8 +141,10 @@ start_stack() {
     || die "binaries missing (run once without SKIP_BUILD)"
 
   python3 "$HERE/nav_config.py" "$plant/plant.json" > nav.json || die "nav_config.py failed"
-  local lever
-  lever="$(python3 "$HERE/nav_config.py" "$plant/plant.json" --lever)" || die "nav_config.py --lever failed"
+  # the vehicle config the flight computer flies with: sil.json with this plant's
+  # IMU lever (imu_lever_m), where the IMU sits relative to the CG
+  python3 "$HERE/nav_config.py" "$plant/plant.json" --vehicle-config "$HERE/sil.json" > vehicle.json \
+    || die "nav_config.py --vehicle-config failed"
 
   HOME="$D/home" launch servo "$D/servo.log" "$T/servo" serve --volatile --quiet
   launch ec "$D/ec.log" ./ec/sil_ec -p 8378 --applied-udp 127.0.0.1:5601 --speed 100
@@ -157,10 +152,17 @@ start_stack() {
     --sil-applied-port 5601 --sil-roll-port 5602 --sil-stay \
     --sim-config "$HERE/sil.json" --sim-log "$D/bridge.csv"
   sleep 1
+  # The flight computer finds every hop under hops/ itself (and GAINS_DIR, if it
+  # is somewhere else); GAINS_DIR's hop is the one selected at start, and the
+  # operator picks another on the CTV page
+  local hop_name
+  hop_name="$(basename "$gains")"
+  [ "$hop_name" = gains ] && hop_name="$(basename "$(dirname "$gains")")"
+  local gain_args=(--gnc-gains "$gains" --gnc-gains "$(abspath "$HERE/../hops")" --gnc-hop "$hop_name")
   FC_EC_ADDRESS=127.0.0.1:8378 FC_SERVO_ADDRESS=127.0.0.1:5025 \
   launch fc "$D/fc.log" "$T/ctv-flight-computer" desktop --sil-feed 5600 --sil-roll-to 127.0.0.1:5602 \
-    --gnc-gains "$gains" --gnc-vehicle-config "$HERE/sil.json" --gnc-allow-dirty \
-    --gnc-imu-lever="$lever" ${SIL_TRUTH_NAV:+--sil-truth-nav} --shadow-nav-config nav.json \
+    "${gain_args[@]}" --gnc-vehicle-config "$D/vehicle.json" --gnc-allow-dirty \
+    ${SIL_TRUTH_NAV:+--sil-truth-nav} --shadow-nav-config nav.json \
     --disable-file-logging --log-dirs "$D/logs"
 
   # Up when all four are alive and servo answers; the filter then needs a few

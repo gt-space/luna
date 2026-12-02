@@ -3,7 +3,8 @@
 
     nav_config.py <plant>/plant.json > nav.json
     nav_config.py <plant>/plant.json --lever      # the controller's reference point
-                                                  # relative to the IMU, for --gnc-imu-lever
+                                                  # relative to the IMU (the vehicle config's imu_lever_m)
+    nav_config.py <plant>/plant.json --vehicle-config sil.json  # sil.json with that imu_lever_m
 
 The filter is tuned to the plant's sensors: its measurement noise, GPS velocity
 (whose noise is white in this plant), the Earth's field it uses, and the sensor
@@ -35,6 +36,14 @@ def from_imu(r):
 if "--lever" in sys.argv:
     # the controller's reference point (the CG) relative to the IMU
     print(",".join(repr(-v) if v else "0.0" for v in imu_from_cg))
+    sys.exit(0)
+
+if "--vehicle-config" in sys.argv:
+    # a vehicle config (bench_config.rs) with this plant's IMU lever: the base
+    # file given after the flag, with imu_lever_m set to the CG relative to the IMU
+    base = json.load(open(sys.argv[sys.argv.index("--vehicle-config") + 1]))
+    base["imu_lever_m"] = [-v if v else 0.0 for v in imu_from_cg]
+    print(json.dumps(base, indent=2))
     sys.exit(0)
 
 # The beams as hopper's sensor model lays them out: tilted out from the vehicle's

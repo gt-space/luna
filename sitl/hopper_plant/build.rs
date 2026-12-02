@@ -2,12 +2,12 @@
 //! `sims/hopper_6dof_sizer/fsw_bridge/build_plant_c.m` generated.
 //!
 //! Environment variables:
-//! - `HOPPER_PLANT_CODE`: the build_plant_c output folder (`src/`,
-//!   `sources.txt`, `defines.txt`, `plant.json`), by default
-//!   `<hopper>/sims/hopper_6dof_sizer/fsw_bridge/build/plant`. The generated
-//!   code isn't committed anywhere; rebuild it in MATLAB. Without it the crate
-//!   builds as a stub whose `Plant::new` returns `Error::NotBuilt`, so `cargo
-//!   clippy --all-features` (luna's CI) works without the plant.
+//! - `HOPPER_PLANT_CODE`: a plant folder (`src/`, `sources.txt`,
+//!   `defines.txt`, `plant.json`). This repo carries two, copied from hopper
+//!   ef5c7fb by `bench/vendor_plant.sh`: `sitl/hopper_plant/plants/plant` (no
+//!   ground) and `plants/plant_strut` (the vehicle on its legs). Without it the
+//!   crate builds as a stub whose `Plant::new` returns `Error::NotBuilt`, so
+//!   `cargo clippy --all-features` (luna's CI) does not compile the plant.
 //!
 //! The plant must have been built with `CONTROLLER=fsw`, so that it takes the
 //! flight software's command instead of running a controller of its own.
@@ -18,8 +18,8 @@
 //! The compiler comes from the `cc` crate's usual variables, so a cross
 //! build only needs the target's C compiler, for example
 //! `CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc` with
-//! `--target aarch64-unknown-linux-gnu`. No MATLAB install is needed:
-//! build_plant_c packs every header into `src/`.
+//! `--target aarch64-unknown-linux-gnu`. No MATLAB install is needed: the
+//! plant folder holds every header the build reads.
 
 use std::{
     env, fs,

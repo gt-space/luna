@@ -15,6 +15,10 @@
 //! - **Start and abort.** A sequence's `Ctv.start_flight` arms the flight
 //!   logic from the current estimate and starts the mission clock. A
 //!   terminate always takes effect; an abort in flight lands.
+//! - **The gain schedule.** It is started with one or more (one per hop
+//!   height, `--gnc-gains` given once per set), all loaded and checked up
+//!   front. A start flies the selected one; the operator can select another
+//!   only on the ground with nothing latched ([`Request::SelectGains`]).
 //! - **The allocation.** The controller's command becomes actuator demands
 //!   through the vehicle's measured [`Allocation`]. There is no default one:
 //!   without a vehicle config the flight logic is not started.
@@ -23,11 +27,13 @@
 
 use std::{
     fmt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use common::comm::ctv::{ActuatorDemand, CtvCheck, CtvMode, CtvNav, CtvSample, CtvStatus};
+use common::comm::ctv::{
+    ActuatorDemand, CtvCheck, CtvGainSet, CtvMode, CtvNav, CtvSample, CtvStatus,
+};
 use nalgebra::{UnitQuaternion, Vector3};
 
 use crate::{
@@ -60,6 +66,9 @@ pub enum Request {
     /// back to idle for the next flight (a safed one waits for its safing to be
     /// cleared). Not while flying.
     Rearm,
+    /// Fly the gain set at this index from the next start. Only idle or
+    /// landed; refused (with a line in the event log) otherwise.
+    SelectGains(u8),
     /// Keep the EC's demand stream alive with the safe demand while on the
     /// ground (`true`), or stop (`false`). An EC can only be armed while
     /// demands are flowing, and it safes within 30 ms of the last one, so the
@@ -71,14 +80,18 @@ pub enum Request {
 /// What to configure it with.
 #[derive(Debug, Clone)]
 pub struct GuidanceConfig {
-    /// The gain folder exported by hopper (`gains.json` and its tables).
-    pub gains_dir: PathBuf,
+    /// Where the gains are: each a gain folder exported by hopper (`gains.json`
+    /// and its tables), or a folder of them (`hops/`, every `<name>/gains`
+    /// under it is loaded, so a new hop is just a new folder). See
+    /// [`gain_dirs_in`].
+    pub gains_dirs: Vec<PathBuf>,
+    /// The gain set selected at start, by name ("4m"); `None` selects the
+    /// lowest hop.
+    pub initial_gains: Option<String>,
     /// The vehicle config with the measured allocation (`bench_config.rs`).
     pub vehicle_config: PathBuf,
     /// Accept gains exported from a modified hopper tree. Never in flight.
     pub allow_dirty: bool,
-    /// The reference point relative to the IMU, body axes, m.
-    pub imu_lever: [f64; 3],
 }
 
 /// What the main loop knows that the flight logic does not, for the
@@ -202,6 +215,71 @@ impl Periodic {
     }
 }
 
+/// The gain folders at `path`: `path` itself if it holds a `gains.json`,
+/// otherwise every `<name>/gains` (or `<name>` with its own `gains.json`) one
+/// level under it, in name order. An error if there are none, so a mistyped
+/// path stops the start.
+pub fn gain_dirs_in(path: &Path) -> Result<Vec<PathBuf>, String> {
+    if path.join("gains.json").is_file() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+
+    let entries = std::fs::read_dir(path)
+        .map_err(|e| format!("gain folder {}: {e}", path.display()))?;
+    let mut subfolders: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|p| p.is_dir())
+        .collect();
+
+    subfolders.sort();
+
+    let found: Vec<PathBuf> = subfolders
+        .into_iter()
+        .filter_map(|sub| {
+            if sub.join("gains").join("gains.json").is_file() {
+                Some(sub.join("gains"))
+            } else if sub.join("gains.json").is_file() {
+                Some(sub)
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    if found.is_empty() {
+        Err(format!(
+            "{} has no gains.json, and no gain sets under it (<name>/gains/gains.json)",
+            path.display()
+        ))
+    } else {
+        Ok(found)
+    }
+}
+
+/// One gain schedule the flight logic can fly.
+#[derive(Debug, Clone)]
+pub struct GainSet {
+    /// From its folder: "1m" for `hops/1m/gains`.
+    pub name: String,
+    pub controller: CtvLqrController,
+    /// The controller and the hopper commit, from `gains.json`.
+    pub label: String,
+}
+
+impl GainSet {
+    /// The set's name from its folder: the parent's name for a folder called
+    /// `gains` (`hops/1m/gains` is "1m"), else the folder's own.
+    pub fn name_for(dir: &Path) -> String {
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+
+        match name(dir) {
+            Some(n) if n == "gains" => dir.parent().and_then(name).unwrap_or(n),
+            Some(n) => n,
+            None => dir.display().to_string(),
+        }
+    }
+}
+
 /// The flight logic in the main loop.
 pub struct Guidance {
     /// When it started: the clock the plots' samples are on.
@@ -213,6 +291,10 @@ pub struct Guidance {
     was_commanding: bool,
     /// Missed periods already reported in a log line.
     reported_missed: u64,
+    /// The gain schedules it can fly, and the one a start flies. Empty when
+    /// built from parts (tests): then there is nothing to select.
+    sets: Vec<GainSet>,
+    active: usize,
     /// The controller and commit of the gains, for the operator.
     gains_label: String,
     /// The latest line from the flight logic, for the operator.
@@ -247,30 +329,102 @@ impl Guidance {
             plant_commit: None,
             allow_dirty: config.allow_dirty,
         };
-        let manifest = gain_manifest::verify(&config.gains_dir, &policy)?;
-        let controller = CtvLqrController::from_gain_dir(&config.gains_dir, &policy)
-            .map_err(|e| e.to_string())?;
+        let mut sets: Vec<GainSet> = Vec::new();
+        // the same folder given twice (directly and inside a hops folder) is loaded once
+        let mut seen: Vec<PathBuf> = Vec::new();
+
+        if config.gains_dirs.is_empty() {
+            return Err("no gain folder given (--gnc-gains)".to_string());
+        }
+
+        // every set is checked now, so a bad one stops the start and not a flight
+        for given in &config.gains_dirs {
+            for dir in gain_dirs_in(given)? {
+                let canonical = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+
+                if seen.contains(&canonical) {
+                    continue;
+                }
+
+                seen.push(canonical);
+
+                let manifest = gain_manifest::verify(&dir, &policy)?;
+                let controller =
+                    CtvLqrController::from_gain_dir(&dir, &policy).map_err(|e| e.to_string())?;
+                let name = GainSet::name_for(&dir);
+
+                if sets.iter().any(|s| s.name == name) {
+                    return Err(format!(
+                        "two gain folders are both called {name:?}; give each hop its own folder name"
+                    ));
+                }
+
+                println!(
+                    "Guidance: gains {name}: {} ({} from hopper commit {}; apex {:.2} m, schedule {:.2} s)",
+                    dir.display(),
+                    manifest.controller,
+                    manifest.git_commit,
+                    controller.apex_m(),
+                    controller.schedule_end()
+                );
+                sets.push(GainSet {
+                    name,
+                    controller,
+                    label: format!("{} @ {}", manifest.controller, manifest.git_commit),
+                });
+            }
+        }
+
+        // lowest hop first, as the operator's list shows them
+        sets.sort_by(|a, b| a.controller.apex_m().total_cmp(&b.controller.apex_m()));
+
+        let active = match &config.initial_gains {
+            None => 0,
+            Some(name) => sets.iter().position(|s| &s.name == name).ok_or_else(|| {
+                format!(
+                    "--gnc-hop {name:?} is not one of the gain sets loaded ({})",
+                    sets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")
+                )
+            })?,
+        };
+
         let vehicle = BenchConfig::load(Some(&config.vehicle_config))?;
 
         println!(
-            "Guidance: gains {} ({} from hopper commit {}), vehicle config {}",
-            config.gains_dir.display(),
-            manifest.controller,
-            manifest.git_commit,
-            config.vehicle_config.display()
+            "Guidance: {} gain sets; flying {} until another is selected; vehicle config {} (IMU lever {:?} m)",
+            sets.len(),
+            sets[active].name,
+            config.vehicle_config.display(),
+            vehicle.imu_lever_m
         );
 
         let gnc_config = GncConfig {
-            lever_body: Vector3::from(config.imu_lever),
+            // where the IMU sits is part of the vehicle, so it is in the vehicle config
+            lever_body: Vector3::from(vehicle.imu_lever_m),
             ..GncConfig::default()
         };
 
+        Ok(Guidance::with_sets(gnc_config, sets, active, vehicle.allocation(), now))
+    }
+
+    /// With gain sets to choose from: flies the one at `active`. `sets` must
+    /// not be empty, and `active` must be one of them.
+    pub fn with_sets(
+        config: GncConfig,
+        sets: Vec<GainSet>,
+        active: usize,
+        allocation: Allocation,
+        now: Instant,
+    ) -> Self {
+        let first = sets.get(active).expect("the active gain set is one of the sets").clone();
         let mut guidance =
-            Guidance::with_parts(Gnc::new(gnc_config, controller), vehicle.allocation(), now);
+            Guidance::with_parts(Gnc::new(config, first.controller), allocation, now);
 
-        guidance.gains_label = format!("{} @ {}", manifest.controller, manifest.git_commit);
+        guidance.gains_label = format!("{}: {}", first.name, first.label);
+        guidance.sets = sets;
+        guidance.active = active;
 
-        Ok(guidance)
+        guidance
     }
 
     /// From parts, for tests and for `new`.
@@ -283,6 +437,8 @@ impl Guidance {
             start_requested: false,
             was_commanding: false,
             reported_missed: 0,
+            sets: Vec::new(),
+            active: 0,
             gains_label: "test gains".to_string(),
             last_event: String::new(),
             keepalive: false,
@@ -348,7 +504,43 @@ impl Guidance {
             Request::Reset => self.gnc.reset(),
             Request::Rearm => self.gnc.reset_after_landing(),
             Request::Keepalive(on) => self.keepalive = on,
+            Request::SelectGains(index) => self.select_gains(usize::from(index)),
         }
+    }
+
+    /// The gain set a start flies: its index and name.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn active_gains(&self) -> Option<(usize, &str)> {
+        self.sets.get(self.active).map(|s| (self.active, s.name.as_str()))
+    }
+
+    /// Switches to gain set `index` if the flight logic allows it now, and says
+    /// what happened in the event log either way.
+    fn select_gains(&mut self, index: usize) {
+        let line = match self.sets.get(index) {
+            None => format!(
+                "GNC: gain set {index} refused: there are {} (0 to {})",
+                self.sets.len(),
+                self.sets.len().saturating_sub(1)
+            ),
+            Some(set) => match self.gnc.set_controller(set.controller.clone()) {
+                Ok(()) => {
+                    self.active = index;
+                    self.gains_label = format!("{}: {}", set.name, set.label);
+
+                    format!(
+                        "GNC: gains {} selected (apex {:.2} m, schedule {:.2} s)",
+                        set.name,
+                        set.controller.apex_m(),
+                        set.controller.schedule_end()
+                    )
+                }
+                Err(why) => format!("GNC: gains {} refused: {why}", set.name),
+            },
+        };
+
+        println!("{line}");
+        self.last_event = line;
     }
 
     /// Runs the flight logic if a period is due.
@@ -547,6 +739,17 @@ impl Guidance {
                 }),
             last_event: self.last_event.clone(),
             gains: self.gains_label.clone(),
+            gain_sets: self
+                .sets
+                .iter()
+                .map(|s| CtvGainSet {
+                    name: s.name.clone(),
+                    apex_m: s.controller.apex_m() as f32,
+                    schedule_end_s: s.controller.schedule_end() as f32,
+                    gains: s.label.clone(),
+                })
+                .collect(),
+            gain_set: u8::try_from(self.active).unwrap_or(u8::MAX),
             missed_ticks: self.schedule.missed,
             preflight,
             can_start: can_start && !flying,
@@ -1108,6 +1311,224 @@ mod tests {
         g.step(ms(t0, 30), Some(nav(0.0)), EC_OK);
 
         assert_eq!(g.mode(), Mode::Flight);
+    }
+
+    /// A schedule to `apex_m` and back that ends at `end_s`.
+    fn hop(apex_m: f64, end_s: f64) -> CtvLqrController {
+        let tgrid = MatrixXx1::from_column_slice(&[0.0, end_s / 3.0, 2.0 * end_s / 3.0, end_s]);
+        let mut xref = CtvXRef::zeros(4);
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+
+        for i in 0..4 {
+            xref[(i, 9)] = h;
+            xref[(i, 11)] = h;
+        }
+
+        xref[(1, 2)] = -apex_m;
+        xref[(2, 2)] = -apex_m;
+
+        let unom = MatrixXx4::from_row_slice(&[
+            20.0, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0,
+        ]);
+
+        CtvLqrController::new(tgrid, xref, CtvK1Flat::zeros(4), MatrixXx4::zeros(4), unom)
+    }
+
+    /// Guidance with the 4, 1 and 2 m hops, in that order (the first is flown).
+    fn hops(now: Instant) -> Guidance {
+        let set = |name: &str, apex: f64, end: f64| GainSet {
+            name: name.to_string(),
+            controller: hop(apex, end),
+            label: "lqr_ctv_tuning @ abc1234".to_string(),
+        };
+
+        Guidance::with_sets(
+            GncConfig::default(),
+            vec![set("4m", 4.0, 21.0), set("1m", 1.0, 15.0), set("2m", 2.0, 17.48)],
+            0,
+            Allocation::PLACEHOLDER,
+            now,
+        )
+    }
+
+    #[test]
+    fn a_gain_set_is_named_after_its_hop_folder() {
+        assert_eq!(GainSet::name_for(Path::new("/luna/sitl/hopper_plant/hops/1m/gains")), "1m");
+        assert_eq!(GainSet::name_for(Path::new("hops/2m/gains/")), "2m");
+        assert_eq!(GainSet::name_for(Path::new("/build/gains/ctv")), "ctv");
+        assert_eq!(GainSet::name_for(Path::new("gains")), "gains");
+    }
+
+    /// A folder tree for `gain_dirs_in`: each path gets a `gains.json`.
+    fn tree(with_gains_json: &[&str], plain: &[&str]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+
+        for dir in with_gains_json {
+            std::fs::create_dir_all(root.path().join(dir)).unwrap();
+            std::fs::write(root.path().join(dir).join("gains.json"), "{}").unwrap();
+        }
+
+        for dir in plain {
+            std::fs::create_dir_all(root.path().join(dir)).unwrap();
+        }
+
+        root
+    }
+
+    #[test]
+    fn a_hops_folder_yields_every_gain_set_under_it() {
+        let root = tree(&["4m/gains", "1m/gains", "2m/gains", "ctv"], &["plots", "0.5m"]);
+        let found = gain_dirs_in(root.path()).unwrap();
+        let relative: Vec<_> = found
+            .iter()
+            .map(|p| p.strip_prefix(root.path()).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+
+        // name order; a folder with no gains (plots, 0.5m) is skipped
+        assert_eq!(relative, ["1m/gains", "2m/gains", "4m/gains", "ctv"]);
+    }
+
+    #[test]
+    fn a_gain_folder_is_itself() {
+        let root = tree(&["hops/1m/gains"], &[]);
+        let dir = root.path().join("hops/1m/gains");
+
+        assert_eq!(gain_dirs_in(&dir).unwrap(), vec![dir]);
+    }
+
+    #[test]
+    fn a_folder_with_no_gain_sets_is_an_error() {
+        let root = tree(&[], &["empty/inside"]);
+
+        assert!(gain_dirs_in(root.path()).unwrap_err().contains("no gain sets"));
+        assert!(gain_dirs_in(&root.path().join("missing")).is_err());
+    }
+
+    #[test]
+    fn it_starts_on_the_set_it_is_told_to() {
+        let t0 = Instant::now();
+        let set = |name: &str, apex: f64, end: f64| GainSet {
+            name: name.to_string(),
+            controller: hop(apex, end),
+            label: "lqr_ctv_tuning @ abc1234".to_string(),
+        };
+        let g = Guidance::with_sets(
+            GncConfig::default(),
+            vec![set("1m", 1.0, 15.0), set("2m", 2.0, 17.48), set("4m", 4.0, 21.0)],
+            2,
+            Allocation::PLACEHOLDER,
+            t0,
+        );
+        let status = g.status(&outside(Ok(nav(0.0)), false));
+
+        assert_eq!(g.active_gains(), Some((2, "4m")));
+        assert_eq!(status.gain_set, 2);
+        assert_eq!(status.schedule_end_s, 21.0);
+    }
+
+    #[test]
+    fn it_flies_the_first_set_and_reports_them_all() {
+        let t0 = Instant::now();
+        let g = hops(t0);
+        let status = g.status(&outside(Ok(nav(0.0)), false));
+
+        assert_eq!(g.active_gains(), Some((0, "4m")));
+        assert_eq!(status.gain_set, 0);
+        assert_eq!(status.schedule_end_s, 21.0);
+        assert!(status.gains.starts_with("4m: "), "{}", status.gains);
+        assert_eq!(
+            status.gain_sets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["4m", "1m", "2m"]
+        );
+        assert_eq!(status.gain_sets[1].apex_m, 1.0);
+        assert_eq!(status.gain_sets[2].schedule_end_s, 17.48);
+    }
+
+    #[test]
+    fn on_the_pad_another_set_can_be_selected_and_a_start_flies_it() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+        let world = outside(Ok(nav(0.0)), true);
+
+        g.request(Request::SelectGains(1));
+
+        let status = g.status(&world);
+
+        assert_eq!(g.active_gains(), Some((1, "1m")));
+        assert_eq!(status.gain_set, 1);
+        assert_eq!(status.schedule_end_s, 15.0);
+        assert!(status.gains.starts_with("1m: "), "{}", status.gains);
+        assert!(status.last_event.contains("gains 1m selected"), "{}", status.last_event);
+        assert!(status.can_start, "a selection leaves it ready to start");
+
+        g.request(Request::Start);
+        g.step(ms(t0, 10), Some(nav(0.0)), EC_OK);
+
+        assert_eq!(g.mode(), Mode::Flight);
+        assert_eq!(g.status(&world).schedule_end_s, 15.0, "the start flies the 1 m schedule");
+    }
+
+    #[test]
+    fn in_flight_a_selection_is_refused_and_the_flight_goes_on() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+        let world = outside(Ok(nav(0.0)), true);
+
+        g.request(Request::Start);
+        g.step(ms(t0, 10), Some(nav(0.0)), EC_OK);
+        g.request(Request::SelectGains(2));
+        g.step(ms(t0, 20), Some(nav(0.5)), EC_OK);
+
+        let status = g.status(&world);
+
+        assert_eq!(g.mode(), Mode::Flight);
+        assert_eq!(g.active_gains(), Some((0, "4m")));
+        assert_eq!(status.gain_set, 0);
+        assert_eq!(status.schedule_end_s, 21.0);
+        assert!(status.last_event.contains("refused"), "{}", status.last_event);
+    }
+
+    #[test]
+    fn a_safed_flight_logic_refuses_a_selection_and_stays_safed() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+
+        g.request(Request::Start);
+        g.step(ms(t0, 10), Some(nav(0.0)), EC_OK);
+        g.request(Request::Terminate);
+        g.step(ms(t0, 20), Some(nav(0.0)), EC_OK);
+        g.request(Request::SelectGains(1));
+
+        assert_eq!(g.mode(), Mode::Safed);
+        assert_eq!(g.active_gains(), Some((0, "4m")));
+        assert!(g.status(&outside(Ok(nav(0.0)), false)).fault.contains("ManualTerminate"));
+    }
+
+    #[test]
+    fn a_selection_past_the_last_set_is_refused() {
+        let t0 = Instant::now();
+        let mut g = hops(t0);
+
+        g.request(Request::SelectGains(3));
+
+        let status = g.status(&outside(Ok(nav(0.0)), false));
+
+        assert_eq!(status.gain_set, 0);
+        assert!(status.last_event.contains("refused"), "{}", status.last_event);
+    }
+
+    #[test]
+    fn without_gain_sets_there_is_nothing_to_select() {
+        let t0 = Instant::now();
+        let mut g = guidance(t0);
+
+        g.request(Request::SelectGains(0));
+
+        let status = g.status(&outside(Ok(nav(0.0)), false));
+
+        assert!(status.gain_sets.is_empty());
+        assert_eq!(status.schedule_end_s, 6.0);
+        assert!(status.last_event.contains("refused"), "{}", status.last_event);
     }
 
     fn outside(nav: Result<NavState, String>, armed: bool) -> Outside {

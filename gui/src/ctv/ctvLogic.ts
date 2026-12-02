@@ -125,6 +125,64 @@ export function disabledReason(
   }
 }
 
+/** One gain schedule (hop) the operator can choose, as the page shows it. */
+export interface HopChoice {
+  /** Index in the status's gain_sets: what select_gains takes. */
+  index: number,
+  name: string,
+  /** "1 m" for a set named "1m". */
+  label: string,
+  /** apex and schedule length */
+  detail: string,
+  active: boolean,
+}
+
+/** The flight computer's gain sets, lowest hop first. Empty if it reports none. */
+export function hopChoices(ctv: CtvStatus): HopChoice[] {
+  const sets = ctv.gain_sets ?? [];
+  return sets
+    .map((set, index) => {
+      const metres = /^(\d+(?:\.\d+)?)m$/.exec(set.name);
+      return {
+        index,
+        name: set.name,
+        label: metres ? `${metres[1]} m` : set.name,
+        detail: `apex ${set.apex_m.toFixed(2)} m, ${set.schedule_end_s.toFixed(1)} s`,
+        active: index === (ctv.gain_set ?? 0),
+        apex: set.apex_m,
+      };
+    })
+    .sort((a, b) => a.apex - b.apex)
+    .map(({ apex, ...choice }) => choice);
+}
+
+/**
+ * Why the hop at `index` cannot be selected now, or undefined if the request
+ * would be sent. The flight computer takes it only on the ground with nothing
+ * latched (idle, or landed after a flight); this mirrors that.
+ */
+export function hopSelectReason(index: number, ctv: CtvStatus, ctx: FlowContext): string | undefined {
+  if (!ctx.connected) return 'Not connected to Servo (connect from the System window).';
+  if (!ctx.sourceCarriesCtv) return 'The selected telemetry source (radio) carries no CTV status.';
+  if (!ctx.fresh) return 'No fresh CTV telemetry from the flight computer.';
+  if (ctv.mode === 'Off') return 'Flight logic is off (flight computer was not started with --gnc-gains).';
+  if (index === (ctv.gain_set ?? 0)) return 'This hop is already selected.';
+  if (isFlying(ctv.mode)) return 'The hop can only change on the ground.';
+  if (ctv.mode === 'Armed') return 'The flight logic is armed for a start.';
+  if (ctv.mode === 'Safed') return 'EC is safed: clear safing before changing the hop.';
+  return undefined;
+}
+
+/**
+ * Why the hop cannot be changed now (to any hop), or undefined if it can: what the
+ * hop dropdown says while it is disabled.
+ */
+export function hopChangeReason(ctv: CtvStatus, ctx: FlowContext): string | undefined {
+  const other = hopChoices(ctv).find((choice) => !choice.active);
+  if (other === undefined) return 'Only one hop is loaded on the flight computer.';
+  return hopSelectReason(other.index, ctv, ctx);
+}
+
 /** The pre-flight check on the navigation estimate, if the status has one. */
 export function navigationCheck(ctv: CtvStatus) {
   return ctv.preflight.find((check) => check.name === 'Navigation estimate');
