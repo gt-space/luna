@@ -87,17 +87,35 @@ stop_stack() {
   echo "stopped ($stopped tracked processes)"
 }
 
+servo_ready() {
+  grep -Fq 'Connected to servo successfully.' "$D/fc.log" 2>/dev/null || return 1
+  python3 - "$SERVO_PORT" <<'PY'
+import json
+import sys
+import urllib.request
+
+try:
+    url = f"http://127.0.0.1:{sys.argv[1]}/data/telemetry-stats"
+    with urllib.request.urlopen(url, timeout=0.5) as response:
+        age = json.load(response)["umbilical"]["time_since_update_ms"]
+    sys.exit(0 if age is not None and age <= 1000 else 1)
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(1)
+PY
+}
+
 status_stack() {
   local name pid up=0
   for name in servo ec bridge fc; do
     if pid="$(tracked_pid "$name")"; then printf '%-8s running  (pid %s)\n' "$name" "$pid"; up=$((up + 1))
     else printf '%-8s not running\n' "$name"; fi
   done
-  if [ "$up" = 4 ]; then
+  if [ "$up" = 4 ] && servo_ready; then
     echo "stack is up: GUI -> connect to 127.0.0.1, source Umbilical, Views > CTV (servo on port $SERVO_PORT)"
     [ -f "$D/fc.log" ] && echo "last flight computer line: $(tail -n 1 "$D/fc.log" | cut -c1-120)"
     return 0
   fi
+  [ "$up" = 4 ] && echo "waiting for fresh flight computer telemetry"
   return 1
 }
 
@@ -184,17 +202,21 @@ start_stack() {
 
   # Up when all four are alive and servo answers; the filter then needs a few
   # more seconds to level before the page shows READY
-  local i
+  local i n summary
   for i in $(seq 1 40); do
     sleep 0.5
     for n in servo ec bridge fc; do
       tracked_pid "$n" >/dev/null || { echo "ctv_stack: $n exited at start-up; its log:" >&2; tail -n 15 "$D/$n.log" >&2; stop_stack >/dev/null; exit 1; }
     done
-    if (exec 3<>"/dev/tcp/127.0.0.1/$SERVO_PORT") 2>/dev/null; then break; fi
+    if summary="$(status_stack)"; then
+      printf '%s\n' "$summary"
+      echo "the navigation filter needs a few seconds to level before the page shows READY"
+      return 0
+    fi
   done
-  echo "stack up"
-  status_stack
-  echo "the navigation filter needs a few seconds to level before the page shows READY"
+  echo "ctv_stack: startup timed out waiting for flight computer telemetry" >&2
+  stop_stack >/dev/null
+  return 1
 }
 
 case "${1:-start}" in
