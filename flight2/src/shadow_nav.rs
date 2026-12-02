@@ -443,6 +443,7 @@ impl NavHealth {
 /// The filter's latest output, shared with the main loop.
 #[derive(Debug, Clone, Copy)]
 struct Published {
+    generation: u64,
     state: Option<NavState>,
     health: NavHealth,
     /// When the IMU sample of the latest step was read.
@@ -537,13 +538,14 @@ enum Input {
     },
     /// Throw the filter away and level again, as at start-up. The vehicle has
     /// to be still.
-    Reinitialize,
+    Reinitialize(u64),
 }
 
 /// The main loop's end of the shadow filter.
 pub struct ShadowNav {
     tx: SyncSender<Input>,
     output: Arc<Mutex<Published>>,
+    generation: u64,
     imu_timeout: Duration,
     use_lidar: bool,
     warned_full: bool,
@@ -573,6 +575,7 @@ impl ShadowNav {
         Ok(ShadowNav {
             tx,
             output,
+            generation: 0,
             imu_timeout,
             use_lidar,
             warned_full: false,
@@ -596,7 +599,12 @@ impl ShadowNav {
                 }
             }
         };
-        read_published(&published, now, self.imu_timeout)
+        let current = if published.generation == self.generation {
+            published
+        } else {
+            Published::leveling()
+        };
+        read_published(&current, now, self.imu_timeout)
     }
 
     /// The estimate if it can be used for control right now, else why not.
@@ -646,8 +654,9 @@ impl ShadowNav {
     /// for `level_seconds`. This is the way back from an unhealthy or failed
     /// estimate; do it on the pad, with the vehicle at rest.
     pub fn reinitialize(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
         // not `send`: a full queue must not drop this, and it is rare
-        if self.tx.send(Input::Reinitialize).is_err() && !self.warned_gone {
+        if self.tx.send(Input::Reinitialize(self.generation)).is_err() && !self.warned_gone {
             eprintln!("shadow-nav: filter thread stopped; cannot re-initialize");
             self.warned_gone = true;
         }
@@ -683,6 +692,7 @@ impl ShadowNav {
 impl Published {
     fn leveling() -> Self {
         Published {
+            generation: 0,
             state: None,
             health: NavHealth::Leveling,
             imu_read_at: None,
@@ -794,9 +804,10 @@ fn run(
     let (mut baro_rejected, mut gps_rejected) = (0u32, 0u32);
     // The latest result of each sensor, held for the operator's display
     let mut held_diag: Diagnostics = [-1.0; 16];
-    let publish = |state: Option<NavState>, health: NavHealth, at: Instant, held: &Diagnostics| {
+    let publish = |generation, state: Option<NavState>, health, at, held: &Diagnostics| {
         if let Ok(mut guard) = output.lock() {
             *guard = Published {
+                generation,
                 state,
                 health,
                 imu_read_at: Some(at),
@@ -837,6 +848,7 @@ fn run(
     // filter clears its own at every prediction, so collect them first.
     let (mut log_diag, mut status_diag) = ([-1.0; 16], [-1.0; 16]);
     let mut phase = Phase::Leveling(Leveling::default());
+    let mut generation = 0;
     let mut origin: Option<GpsOrigin> = None;
     let origin_window = Duration::from_secs_f64(config.gps_origin_seconds.max(0.0));
     let mut origin_average = OriginAverager::new(origin_window);
@@ -848,7 +860,8 @@ fn run(
 
     for input in rx.iter() {
         match input {
-            Input::Reinitialize => {
+            Input::Reinitialize(requested_generation) => {
+                generation = requested_generation;
                 println!("shadow-nav: re-initializing; leveling again");
                 phase = Phase::Leveling(Leveling::default());
                 origin = None;
@@ -869,7 +882,7 @@ fn run(
                     health = NavHealth::Leveling;
                 }
                 if let Ok(mut guard) = output.lock() {
-                    *guard = Published::leveling();
+                    *guard = Published { generation, ..Published::leveling() };
                 }
             }
             Input::Imu { at, imu } => {
@@ -939,7 +952,7 @@ fn run(
                             println!("shadow-nav: health {health:?} -> {new_health:?} at {time:?}");
                             health = new_health;
                         }
-                        publish(state, health, at, &held_diag);
+                        publish(generation, state, health, at, &held_diag);
                         if !finite {
                             eprintln!(
                                 "shadow-nav: estimate went non-finite at {time:?}; \
@@ -1438,6 +1451,7 @@ mod tests {
     fn a_stale_estimate_is_unhealthy() {
         let now = Instant::now();
         let healthy = Published {
+            generation: 0,
             state: Some(NavState::unknown(Duration::ZERO)),
             health: NavHealth::Healthy,
             imu_read_at: Some(now),
@@ -1462,6 +1476,35 @@ mod tests {
             read_published(&failed, now, timeout).health,
             NavHealth::Failed("x")
         );
+    }
+
+    #[test]
+    fn reinitializing_immediately_hides_the_previous_estimate() {
+        let now = Instant::now();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let previous = Published {
+            state: Some(NavState::unknown(Duration::ZERO)),
+            health: NavHealth::Healthy,
+            imu_read_at: Some(now),
+            ..Published::leveling()
+        };
+        let mut nav = ShadowNav {
+            tx,
+            output: Arc::new(Mutex::new(previous)),
+            generation: 0,
+            imu_timeout: Duration::from_millis(50),
+            use_lidar: true,
+            warned_full: false,
+            warned_gone: false,
+        };
+        assert!(nav.estimate(now).is_ok());
+
+        nav.reinitialize();
+        assert!(matches!(rx.try_recv(), Ok(Input::Reinitialize(1))));
+        assert_eq!(nav.estimate(now), Err(NavHealth::Leveling));
+
+        *nav.output.lock().unwrap() = Published { generation: 1, ..previous };
+        assert!(nav.estimate(now).is_ok());
     }
 
     #[test]
@@ -1651,14 +1694,14 @@ mod tests {
 
         // running, then re-initialized with nothing after it: unavailable
         let mut inputs = still_inputs(t0, 1.5);
-        inputs.push(Input::Reinitialize);
+        inputs.push(Input::Reinitialize(1));
         let published = run_inputs(inputs);
         assert_eq!(published.health, NavHealth::Leveling);
         assert!(published.state.is_none());
 
         // and with the vehicle still for another second, healthy again
         let mut inputs = still_inputs(t0, 1.5);
-        inputs.push(Input::Reinitialize);
+        inputs.push(Input::Reinitialize(1));
         inputs.extend(still_inputs(t0 + Duration::from_millis(1600), 1.5));
         let published = run_inputs(inputs);
         assert_eq!(published.health, NavHealth::Healthy);
