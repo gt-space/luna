@@ -39,9 +39,9 @@ if "--lever" in sys.argv:
     sys.exit(0)
 
 if "--vehicle-config" in sys.argv:
-    # a vehicle config (bench_config.rs) with this plant's IMU lever: the base
-    # file given after the flag, with imu_lever_m set to the CG relative to the IMU
+    # A flight vehicle config with this plant's IMU lever and no bench caps.
     base = json.load(open(sys.argv[sys.argv.index("--vehicle-config") + 1]))
+    base.pop("caps", None)
     base["imu_lever_m"] = [-v if v else 0.0 for v in imu_from_cg]
     print(json.dumps(base, indent=2))
     sys.exit(0)

@@ -283,7 +283,8 @@ struct Args {
     /// The vehicle config with the measured allocation (thrust at full
     /// throttle, TVC geometry, roll fans) and where the IMU sits relative to
     /// the CG (`imu_lever_m`), for --gnc-gains. There is no default: the
-    /// placeholder numbers must never fly.
+    /// flight config requires every calibration value. Use --sim-config
+    /// for bench caps.
     #[arg(long, value_name = "FILE", requires = "gnc_gains")]
     gnc_vehicle_config: Option<PathBuf>,
 

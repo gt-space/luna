@@ -4,8 +4,9 @@
 //! what reaches the EC, the EDF and RCS fan thrusts, the ESC throttle map, the
 //! PA-12 mounting geometry and where the IMU sits relative to the CG.
 //!
-//! Any field left out keeps its default; unknown fields and out-of-range
-//! values are rejected with the field's name. Defaults are the hopper sim's
+//! Bench files fill omitted values with defaults. Flight files require every
+//! calibration value and use the flight controller's output limits. Unknown
+//! fields and out-of-range values are rejected. Defaults are the hopper sim's
 //! CTV numbers (`vehicles/ctv/ctv_config.m`) and placeholder PA-12 geometry,
 //! all to be tuned at the bench.
 //!
@@ -219,6 +220,46 @@ impl Axis {
 }
 
 impl BenchConfig {
+    /// The flight configuration must supply every calibration value explicitly.
+    pub(crate) fn load_for_flight(path: &Path) -> Result<Self, String> {
+        let load = || {
+            let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+            let value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+            Self::from_flight_value(value)
+        };
+        load().map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    fn from_flight_value(value: serde_json::Value) -> Result<Self, String> {
+        if value.get("caps").is_some() {
+            return Err("caps are only supported by the bench configuration".into());
+        }
+
+        for field in [
+            "/edf/full_thrust_n",
+            "/rcs/fan_thrust_n",
+            "/rcs/arm_m",
+            "/tvc/max_angle_deg",
+            "/imu_lever_m",
+        ] {
+            if value.pointer(field).is_none() {
+                return Err(format!("missing flight calibration {field}"));
+            }
+        }
+        for axis in ["pitch", "yaw"] {
+            for field in ["r_m", "d_m", "centered_length_m", "retracted_length_m", "stroke_m", "inverted"] {
+                let path = format!("/tvc/{axis}/{field}");
+                if value.pointer(&path).is_none() {
+                    return Err(format!("missing flight calibration {path}"));
+                }
+            }
+        }
+
+        let config: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        config.check()?;
+        Ok(config)
+    }
+
     /// The file's values over the defaults, checked; the defaults alone
     /// without a file.
     pub(crate) fn load(path: Option<&Path>) -> Result<BenchConfig, String> {
@@ -404,6 +445,20 @@ mod tests {
             parse(r#"{ "imu_lever_m": [-0.3, 0.02, -0.01] }"#).unwrap().imu_lever_m,
             [-0.3, 0.02, -0.01]
         );
+    }
+
+    #[test]
+    fn flight_calibration_requires_explicit_values_and_rejects_bench_caps() {
+        use serde_json::json;
+
+        assert!(BenchConfig::from_flight_value(json!({})).unwrap_err().contains("/edf/full_thrust_n"));
+        let mut vehicle: serde_json::Value =
+            serde_json::from_str(include_str!("../../sitl/hopper_plant/bench/sil.json")).unwrap();
+        assert!(BenchConfig::from_flight_value(vehicle.clone()).unwrap_err().contains("caps"));
+        vehicle.as_object_mut().unwrap().remove("caps");
+        assert!(BenchConfig::from_flight_value(vehicle.clone()).is_ok());
+        vehicle["tvc"]["yaw"].as_object_mut().unwrap().remove("inverted");
+        assert!(BenchConfig::from_flight_value(vehicle).unwrap_err().contains("/tvc/yaw/inverted"));
     }
 
     #[test]

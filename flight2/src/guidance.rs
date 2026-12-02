@@ -388,7 +388,7 @@ impl Guidance {
             })?,
         };
 
-        let vehicle = BenchConfig::load(Some(&config.vehicle_config))?;
+        let vehicle = BenchConfig::load_for_flight(&config.vehicle_config)?;
 
         println!(
             "Guidance: {} gain sets; flying {} until another is selected; vehicle config {} (IMU lever {:?} m)",
