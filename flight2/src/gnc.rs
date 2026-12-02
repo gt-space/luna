@@ -593,6 +593,7 @@ impl Gnc {
         }
 
         let mut altitude = None;
+        let mut engine_cut = None;
 
         if let Some(s) = state {
             let alt = -s.position.z;
@@ -649,13 +650,29 @@ impl Gnc {
             if rested
                 || (self.left_pad && alt <= self.config.cutoff_altitude_m && s.velocity.z >= -0.05)
             {
-                out.events.push(Event::EngineCut { altitude_m: alt });
-                out.control_state = state;
-                self.go(Mode::Landed, out);
-                out.ec_request = Some(EcRequest::Disarm);
-
-                return;
+                engine_cut = Some(alt);
             }
+        } else {
+            self.rest_since = None;
+        }
+
+        let alt = altitude.unwrap_or(f64::INFINITY);
+        let can_safe = self.uncontrollable
+            || !self.left_pad
+            || altitude.is_some_and(|alt| alt <= self.config.h_cut_m);
+        if can_safe && self.latched.is_some_and(|(_, response)| response == Response::R4) {
+            self.go(Mode::Safed, out);
+            out.ec_request = Some(EcRequest::Terminate);
+            out.control_state = state;
+            return;
+        }
+
+        if let Some(altitude_m) = engine_cut {
+            out.events.push(Event::EngineCut { altitude_m });
+            out.control_state = state;
+            self.go(Mode::Landed, out);
+            out.ec_request = Some(EcRequest::Disarm);
+            return;
         }
 
         if self.manual == Some(Fault::ManualAbort) {
@@ -665,19 +682,6 @@ impl Gnc {
 
         // Respond to what is latched
         if let Some((_, response)) = self.latched {
-            let alt = altitude.unwrap_or(f64::INFINITY);
-            let allowed = self.uncontrollable
-                || !self.left_pad
-                || (altitude.is_some() && alt <= self.config.h_cut_m);
-
-            if response == Response::R4 && allowed {
-                self.go(Mode::Safed, out);
-                out.ec_request = Some(EcRequest::Terminate);
-                out.control_state = state;
-
-                return;
-            }
-
             if response == Response::R4 {
                 out.events.push(Event::R4Held { altitude_m: alt });
             }
@@ -1134,6 +1138,33 @@ mod tests {
                 assert_eq!(out.mode, Mode::Flight, "cut at {t}");
                 t += 0.01;
             }
+        }
+    }
+
+    #[test]
+    fn the_rest_timer_starts_over_after_a_missing_estimate() {
+        let (mut gnc, t0) = flying();
+        gnc.tick(at(t0, 2.0), &fresh(estimate(2.0, 0.0)), EC_OK);
+        let still = fresh(moving(0.02, 0.0));
+        gnc.tick(at(t0, 5.90), &still, EC_OK);
+        gnc.tick(at(t0, 6.05), &None, EC_OK);
+        let out = gnc.tick(at(t0, 6.12), &still, EC_OK);
+        assert_eq!(out.mode, Mode::Flight);
+        let out = gnc.tick(at(t0, 6.33), &still, EC_OK);
+        assert_eq!(out.mode, Mode::Landed);
+    }
+
+    #[test]
+    fn r4_wins_if_a_fault_and_touchdown_occur_together() {
+        let lost_ec = EcInput { connected: false, ..EC_OK };
+        for (tilt, ec, expected) in [(0.0, lost_ec, Fault::EcLost), (75.0, EC_OK, Fault::Uncontrollable)] {
+            let (mut gnc, t0) = flying();
+            gnc.tick(at(t0, 2.0), &fresh(estimate(2.0, 0.0)), EC_OK);
+            let out = gnc.tick(at(t0, 5.9), &fresh(estimate(0.004, tilt)), ec);
+            assert_eq!(gnc.latched(), Some((expected, Response::R4)));
+            assert_eq!(out.mode, Mode::Safed);
+            assert_eq!(out.ec_request, Some(EcRequest::Terminate));
+            assert!(!out.events.iter().any(|event| matches!(event, Event::EngineCut { .. })));
         }
     }
 
