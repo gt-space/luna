@@ -1040,6 +1040,13 @@ fn handle_ctv_command(
             ec_request(ec_link::Request::Arm);
         }
         Command::DisarmEc => {
+            if !device::ctv_command_allowed(
+                &common::comm::ctv::CtvControlMessage::Disarm,
+                guidance.as_ref().is_some_and(|g| g.owns_ec()),
+            ) {
+                eprintln!("CTV disarm refused: the flight logic is commanding the EC.");
+                return;
+            }
             if let Some(guidance) = guidance {
                 guidance.request(guidance::Request::Keepalive(false));
             }

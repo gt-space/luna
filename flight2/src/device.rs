@@ -512,7 +512,7 @@ impl Devices {
                         CtvControlMessage::Arm => {
                             self.ctv_requests.push(crate::guidance::Request::Keepalive(true));
                         }
-                        CtvControlMessage::Disarm => {
+                        CtvControlMessage::Disarm if !self.gnc_owns_ec => {
                             self.ctv_requests.push(crate::guidance::Request::Keepalive(false));
                         }
                         CtvControlMessage::Actuators(_) if !self.gnc_owns_ec => {
@@ -990,22 +990,13 @@ pub(crate) fn get_reco_rbf_values(samples: &[Option<RecoState>; 3]) -> [u8; 3] {
 
 /// Passes a CTV command to the engine controller link. Control vectors go
 /// through the placeholder allocation first; see `ctv_allocation`.
-///
-/// While the flight logic commands the EC (`gnc_owns_ec`), demands from a
-/// sequence are refused: two writers would alternate and the EC would see
-/// neither. Arm, disarm, terminate and clear-safing still pass.
 fn handle_ctv_message(ec_link: Option<&EcLinkHandle>, message: CtvControlMessage, gnc_owns_ec: bool) {
     let Some(link) = ec_link else {
         eprintln!("CTV command {message:?} dropped: the EC link isn't running.");
         return;
     };
 
-    if gnc_owns_ec
-        && matches!(
-            message,
-            CtvControlMessage::Control(_) | CtvControlMessage::Actuators(_)
-        )
-    {
+    if !ctv_command_allowed(&message, gnc_owns_ec) {
         eprintln!("CTV command {message:?} refused: the flight logic is commanding the EC.");
         return;
     }
@@ -1022,6 +1013,18 @@ fn handle_ctv_message(ec_link: Option<&EcLinkHandle>, message: CtvControlMessage
     if let Err(reason) = link.set_demand(&demand) {
         eprintln!("CTV demand {demand:?} not sent: {reason:?}");
     }
+}
+
+/// Guidance owns actuator demands and the normal disarm while it is flying.
+/// An explicit terminate is always available.
+pub(crate) fn ctv_command_allowed(message: &CtvControlMessage, gnc_owns_ec: bool) -> bool {
+    !gnc_owns_ec
+        || !matches!(
+            message,
+            CtvControlMessage::Control(_)
+                | CtvControlMessage::Actuators(_)
+                | CtvControlMessage::Disarm
+        )
 }
 
 fn request_ctv(link: &EcLinkHandle, request: Request) {
@@ -1126,5 +1129,12 @@ mod tests {
 
         assert_eq!(devices.state.fc_sensors.imu, imu);
         assert_eq!(devices.state.fc_sensors.adc, adc);
+    }
+
+    #[test]
+    fn disarm_is_ground_only_but_terminate_is_always_available() {
+        assert!(ctv_command_allowed(&CtvControlMessage::Disarm, false));
+        assert!(!ctv_command_allowed(&CtvControlMessage::Disarm, true));
+        assert!(ctv_command_allowed(&CtvControlMessage::Terminate, true));
     }
 }
