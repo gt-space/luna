@@ -836,7 +836,7 @@ impl Guidance {
                 } else if outside.ec_drivers_ok {
                     "ready".to_string()
                 } else {
-                    "a driver is faulted or not ready".to_string()
+                    "driver readiness unconfirmed or interlock open".to_string()
                 },
             ),
             check("EC armed", armed, state),
@@ -935,6 +935,7 @@ mod tests {
     const EC_OK: EcInput = EcInput {
         connected: true,
         armed: true,
+        flight_drivers_ready: true,
         safing: false,
     };
 

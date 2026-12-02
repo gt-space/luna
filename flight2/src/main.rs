@@ -701,6 +701,7 @@ fn main() -> ! {
             let ec = gnc::EcInput {
                 connected: link.connected,
                 armed: link.connected && ec_state == Some(EcState::Armed),
+                flight_drivers_ready: link.flight_drivers_ready(now),
                 safing: link.connected && ec_state == Some(EcState::Safing),
             };
 
@@ -798,9 +799,7 @@ fn main() -> ! {
                         .status
                         .filter(|status| status.ec_state == EcState::Safing)
                         .map_or_else(String::new, |status| format!("{:?}", status.safing_reason)),
-                    ec_drivers_ok: link
-                        .status
-                        .is_some_and(|status| status.driver_faults & 0x7F7F == 0),
+                    ec_drivers_ok: ec.flight_drivers_ready,
                     nav_state: reading.state,
                     nav_health: format!("{:?}", reading.health),
                     nav_diagnostics: reading.diagnostics,
@@ -1095,10 +1094,9 @@ fn handle_ctv_command(
         Command::SelectGains(index) => match guidance {
             Some(guidance) => {
                 let ec_disarmed = link.is_some_and(|link| {
-                    let snapshot = link.snapshot();
-                    snapshot.connected
-                        && snapshot.status.is_some_and(|status| status.ec_state == EcState::Disarmed)
-                        && snapshot.status_at.is_some_and(|at| at.elapsed() <= Duration::from_millis(50))
+                    link.snapshot()
+                        .fresh_status(Instant::now())
+                        .is_some_and(|status| status.ec_state == EcState::Disarmed)
                 });
                 guidance.request(guidance::Request::SelectGains { index, ec_disarmed });
             }

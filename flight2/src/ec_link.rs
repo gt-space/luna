@@ -236,6 +236,7 @@ struct Pending {
 pub(crate) struct FcLink {
     config: LinkConfig,
     connected: bool,
+    capabilities: u16,
     ec_boot_id: u32,
     ec_time_ref_us: u64,
     last_heard: Duration,
@@ -263,6 +264,7 @@ impl FcLink {
         Self {
             config,
             connected: false,
+            capabilities: 0,
             ec_boot_id: 0,
             ec_time_ref_us: 0,
             last_heard: Duration::ZERO,
@@ -502,6 +504,7 @@ impl FcLink {
         }
 
         self.connected = true;
+        self.capabilities = result.capabilities;
         self.ec_boot_id = header.ec_boot_id;
         self.last_hello_rejection = None;
         self.events.push(Event::Connected {
@@ -556,6 +559,7 @@ impl FcLink {
     /// Closes the session and reports anything that can no longer be sent.
     fn drop_session(&mut self, event: Event, now: Duration) {
         self.connected = false;
+        self.capabilities = 0;
         self.last_status_at = None;
         self.next_hello = now;
         self.events.push(event);
@@ -609,11 +613,38 @@ pub(crate) fn wire_demand(demand: &ActuatorDemand) -> Demand {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct LinkSnapshot {
     pub connected: bool,
+    pub capabilities: u16,
     pub status: Option<Status>,
     pub status_at: Option<Instant>,
     /// Longest gap between demand sends since the last
     /// [`EcLinkHandle::take_max_demand_gap`]
     pub max_demand_gap: Duration,
+}
+
+impl LinkSnapshot {
+    /// Status is sent every 10 ms. Allow a few missed packets before
+    /// treating an on-pad check as unknown.
+    pub(crate) fn fresh_status(&self, now: Instant) -> Option<Status> {
+        const MAX_STATUS_AGE: Duration = Duration::from_millis(50);
+        self.status.filter(|_| {
+            self.connected
+                && self
+                    .status_at
+                    .is_some_and(|at| now.saturating_duration_since(at) <= MAX_STATUS_AGE)
+        })
+    }
+
+    pub(crate) fn flight_drivers_ready(&self, now: Instant) -> bool {
+        const CHANNELS: u32 = channel::ALL as u32;
+        const DRIVER_NOT_READY_SHIFT: u32 = 8;
+        const INTERLOCK_OPEN: u32 = 1 << 16;
+        const BLOCKING_FAULTS: u32 = CHANNELS | (CHANNELS << DRIVER_NOT_READY_SHIFT) | INTERLOCK_OPEN;
+
+        self.capabilities & DRIVEN_CHANNELS == DRIVEN_CHANNELS
+            && self
+                .fresh_status(now)
+                .is_some_and(|status| status.driver_faults & BLOCKING_FAULTS == 0)
+    }
 }
 
 /// Handle to the link thread. Dropping it stops the thread.
@@ -812,6 +843,7 @@ fn run(
         let max_demand_gap = shared.max_demand_gap.max(link.take_max_demand_gap());
         *shared = LinkSnapshot {
             connected: link.connected(),
+            capabilities: link.capabilities,
             status: link.status().copied(),
             status_at: link.last_status_at.map(|at| start + at),
             max_demand_gap,
@@ -860,6 +892,37 @@ mod tests {
         assert_eq!(wire.check(DRIVEN_CHANNELS), Ok(()));
         assert_eq!(wire.outputs.tvc_extension_mm, [12.0, 14.0]);
         assert_eq!(wire.outputs.main_throttle, 0.4);
+    }
+
+    #[test]
+    fn flight_requires_fresh_status_and_all_driven_channels() {
+        let now = Instant::now();
+        let mut snapshot = LinkSnapshot {
+            connected: true,
+            capabilities: DRIVEN_CHANNELS,
+            status: Some(Status::default()),
+            ..LinkSnapshot::default()
+        };
+        assert!(!snapshot.flight_drivers_ready(now));
+        snapshot.status_at = Some(now);
+        assert!(snapshot.flight_drivers_ready(now));
+        assert!(!snapshot.flight_drivers_ready(now + ms(51)));
+
+        snapshot.capabilities &= !channel::MAIN_ESC;
+        assert!(!snapshot.flight_drivers_ready(now));
+        snapshot.capabilities = DRIVEN_CHANNELS;
+
+        for driver_faults in [u32::from(channel::TVC_A1), u32::from(channel::TVC_A2) << 8, 1 << 16] {
+            snapshot.status = Some(Status {
+                driver_faults,
+                ..Status::default()
+            });
+            assert!(!snapshot.flight_drivers_ready(now));
+        }
+
+        snapshot.status = Some(Status::default());
+        snapshot.connected = false;
+        assert!(!snapshot.flight_drivers_ready(now));
     }
 
     fn decode_all(datagrams: &[Vec<u8>]) -> Vec<Packet> {
@@ -942,6 +1005,7 @@ mod tests {
             ms(1),
         );
         link.take_events();
+        assert_eq!(link.capabilities, channel::ALL);
         link
     }
 

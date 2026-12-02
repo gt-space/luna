@@ -298,6 +298,12 @@ fn run_inner(config: SimPlantConfig, ec: Option<EcLinkHandle>) -> Result<i32, St
             .as_micros() as i64;
         let snapshot = ec.snapshot();
         let ec_state = snapshot.status.map(|s| s.ec_state);
+        let ec_input = EcInput {
+            connected: snapshot.connected,
+            armed: snapshot.connected && ec_state == Some(EcState::Armed),
+            flight_drivers_ready: snapshot.flight_drivers_ready(Instant::now()),
+            safing: snapshot.connected && ec_state == Some(EcState::Safing),
+        };
 
         let mut op = ops.try_recv().ok();
         if quit.load(Ordering::Relaxed) {
@@ -389,12 +395,9 @@ fn run_inner(config: SimPlantConfig, ec: Option<EcLinkHandle>) -> Result<i32, St
                 Some(c) => Some(PlantNav::new(c, &pad_estimate)?),
                 None => None,
             };
-            let started = gnc.arm(&pad_estimate).and_then(|()| {
-                gnc.start(
-                    sim_now(plant.time()),
-                    ec_input(snapshot.connected, ec_state),
-                )
-            });
+            let started = gnc
+                .arm(&pad_estimate)
+                .and_then(|()| gnc.start(sim_now(plant.time()), ec_input));
             if let Err(why) = started {
                 println!("sim-plant: the flight logic refused to start: {why}; IDLE");
                 let _ = ec.request(Request::Disarm);
@@ -456,7 +459,7 @@ fn run_inner(config: SimPlantConfig, ec: Option<EcLinkHandle>) -> Result<i32, St
                 println!("sim-plant: t = {:.2} s: operator terminate", sim_t);
                 gnc.terminate();
             }
-            let out = gnc.tick(sim_now(sim_t), &nav, ec_input(snapshot.connected, ec_state));
+            let out = gnc.tick(sim_now(sim_t), &nav, ec_input);
             row.ctrl_us = t0.elapsed().as_micros() as u32;
             row.gnc_mode = Some(out.mode);
             for event in &out.events {
@@ -944,18 +947,6 @@ impl Gains {
             t_end: controller.schedule_end(),
             controller,
         })
-    }
-}
-
-/// What the EC reports, in the flight logic's terms
-///
-/// `connected` is the link's own flag: after the link drops the last Status is
-/// still there, with the state it had, so it says nothing about the EC now.
-fn ec_input(connected: bool, state: Option<EcState>) -> EcInput {
-    EcInput {
-        connected,
-        armed: connected && state == Some(EcState::Armed),
-        safing: connected && state == Some(EcState::Safing),
     }
 }
 

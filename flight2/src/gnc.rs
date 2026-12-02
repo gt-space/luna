@@ -128,6 +128,8 @@ pub struct EcInput {
     pub connected: bool,
     /// The EC is armed (has output authority).
     pub armed: bool,
+    /// A fresh EC status confirms all drivers needed for flight are ready.
+    pub flight_drivers_ready: bool,
     /// The EC has safed itself.
     pub safing: bool,
 }
@@ -271,6 +273,7 @@ pub enum RefusedReason {
     NoEstimate,
     Frame(FrameError),
     EcNotArmed,
+    EcDriversNotReady,
 }
 
 impl fmt::Display for RefusedReason {
@@ -280,6 +283,7 @@ impl fmt::Display for RefusedReason {
             RefusedReason::NoEstimate => write!(f, "no usable navigation estimate"),
             RefusedReason::Frame(e) => write!(f, "{e}"),
             RefusedReason::EcNotArmed => write!(f, "the EC is not armed"),
+            RefusedReason::EcDriversNotReady => write!(f, "EC driver readiness is unconfirmed"),
         }
     }
 }
@@ -408,6 +412,9 @@ impl Gnc {
 
         if !(ec.connected && ec.armed && !ec.safing) {
             return Err(RefusedReason::EcNotArmed);
+        }
+        if !ec.flight_drivers_ready {
+            return Err(RefusedReason::EcDriversNotReady);
         }
 
         self.t0 = Some(now);
@@ -748,6 +755,7 @@ mod tests {
     const EC_OK: EcInput = EcInput {
         connected: true,
         armed: true,
+        flight_drivers_ready: true,
         safing: false,
     };
 
@@ -855,6 +863,15 @@ mod tests {
             assert_eq!(gnc.start(now, bad), Err(RefusedReason::EcNotArmed));
         }
 
+        let drivers_not_ready = EcInput {
+            flight_drivers_ready: false,
+            ..EC_OK
+        };
+        assert_eq!(
+            gnc.start(now, drivers_not_ready),
+            Err(RefusedReason::EcDriversNotReady)
+        );
+        assert_eq!(gnc.mode(), Mode::Armed);
         assert!(gnc.start(now, EC_OK).is_ok());
         assert_eq!(gnc.mode(), Mode::Flight);
     }
@@ -1028,6 +1045,7 @@ mod tests {
         let gone = EcInput {
             connected: false,
             armed: false,
+            flight_drivers_ready: false,
             safing: false,
         };
         let out = gnc.tick(at(t0, 1.01), &fresh(estimate(3.0, 0.0)), gone);
