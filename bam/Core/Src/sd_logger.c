@@ -1,269 +1,204 @@
 /** @file sd_logger.c
- * @brief Buffered FatFs logging for BAM's completed sensor and EKF records.
+ * @brief Non-blocking binary flight log. See sd_logger.h.
  */
 #include "sd_logger.h"
-#include "sddebug.h"
+#include "sd_spi.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#ifdef PERF_ANALYSIS
-#include "main.h"
-#endif
+/* Records must line up again after the file wraps:
+ * lcm(220, 512) = 28160 B = 55 sectors, so the file is a multiple of 55. */
+#define LOG_FILE_SECTORS (55U * 2383U)  // 64 MiB ~= 25 min at 200 Hz
+_Static_assert((LOG_FILE_SECTORS * 512U) % sizeof(sd_log_record_t) == 0U,
+               "Log file must hold a whole number of records");
 
-static const char bamFlightHeader[] =
-    "time,q0,q1,q2,q3,long,lat,alt,vn,ve,vd,"
-    "gb0,gb1,gb2,ab0,ab1,ab2,gsf0,gsf1,gsf2,"
-    "asf0,asf1,asf2,accel0,accel1,accel2,"
-    "gyro0,gyro1,gyro2,mag0,mag1,mag2,"
-    "temp,pressure,stage1,stage2,fade_baro,fade_gps,"
-    "blewUp,gpsData0,gpsData1,gpsData2,"
-    "baroV,magV,gpsV,launched\r\n";
+/* Covers ~0.7 s of card stall at 44 KB/s; the SD spec worst case is 0.25-0.5 s. */
+#define LOG_RING_BYTES (64U * 512U)
+_Static_assert((LOG_RING_BYTES & (LOG_RING_BYTES - 1U)) == 0U,
+               "Ring size must be a power of two so the counters can wrap");
 
-FRESULT write_state_vector_header(FIL *file)
+#define LOG_MAX_FRAGS 32U
+
+typedef struct {
+  uint32_t first_sector;
+  uint32_t sectors;
+} log_frag_t;
+
+static uint8_t ring[LOG_RING_BYTES] __attribute__((aligned(4)));
+static uint32_t ring_head;  // bytes ever queued (wraps at 2^32, a multiple of the ring)
+static uint32_t ring_tail;  // bytes ever handed to the card; multiple of 512
+static uint32_t seq;
+
+static log_frag_t frags[LOG_MAX_FRAGS];
+static uint32_t frag_count;
+static uint32_t frag_idx;   // fragment being streamed
+static uint32_t frag_pos;   // sectors written into it
+
+static enum { LOG_OFF, LOG_NEED_BEGIN, LOG_STREAMING, LOG_FAILED } log_state = LOG_OFF;
+
+volatile uint32_t sd_log_dropped;
+
+/** Map the preallocated file's cluster chain to physical sector runs. */
+static FRESULT map_fragments(FIL *file)
 {
-  if (file == NULL) {
-    return FR_INVALID_PARAMETER;
+  DWORD clmt[2U + 2U * LOG_MAX_FRAGS + 1U];
+  clmt[0] = sizeof clmt / sizeof clmt[0];
+  file->cltbl = clmt;
+  FRESULT res = f_lseek(file, CREATE_LINKMAP);
+  file->cltbl = NULL;
+  if (res != FR_OK) {
+    return res;  // FR_NOT_ENOUGH_CORE: card too fragmented, reformat it
   }
 
-  UINT written = 0U;
-  FRESULT result = f_write(file, bamFlightHeader,
-                           (UINT)(sizeof bamFlightHeader - 1U), &written);
-  if (result != FR_OK) {
-    return result;
+  const FATFS *vol = file->fs;
+  uint32_t remaining = LOG_FILE_SECTORS;
+  frag_count = 0U;
+  for (const DWORD *p = &clmt[1]; *p != 0U && remaining > 0U; p += 2) {
+    uint32_t sectors = p[0] * vol->csize;
+    if (sectors > remaining) {
+      sectors = remaining;  // clusters round the file up; use only what we asked for
+    }
+    frags[frag_count].first_sector = vol->database + (p[1] - 2U) * vol->csize;
+    frags[frag_count].sectors = sectors;
+    frag_count++;
+    remaining -= sectors;
   }
-  if (written != sizeof bamFlightHeader - 1U) {
-    return FR_DENIED;
-  }
-  return f_sync(file);
+  return remaining == 0U ? FR_OK : FR_INT_ERR;
 }
 
-FRESULT write_state_vector(FIL *file,
-                           const reco_message_t *record,
-                           uint32_t timestamp,
-                           bool launched,
-                           bool baro_valid,
-                           bool mag_valid,
-                           bool gps_valid)
+FRESULT sd_log_open(void)
 {
-  if (file == NULL || record == NULL) {
-    return FR_INVALID_PARAMETER;
+  // A new file per boot, so a reset (e.g. the goldfish timer) never
+  // overwrites the previous flight.
+  static FIL file;
+  char name[16];
+  FILINFO info;
+  uint32_t n = 1U;
+  for (; n < 100000U; n++) {
+    snprintf(name, sizeof name, "0:/BAM%05lu.BIN", (unsigned long)n);
+    if (f_stat(name, &info) == FR_NO_FILE) {
+      break;
+    }
   }
 
-  static char row[768];
-#ifdef PERF_ANALYSIS
-  static uint32_t format_count;
-  static uint64_t format_total_cycles;
-  uint32_t format_start_cycles = DWT->CYCCNT;
-#endif
-  int length = snprintf(row, sizeof row,
-      "%lu,%.9g,%.9g,%.9g,%.9g,"
-      "%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,"
-      "%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,"
-      "%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,"
-      "%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,"
-      "%.9g,%.9g,%.9g,%.9g,%.9g,"
-      "%u,%u,%.9g,%.9g,%u,"
-      "%.9g,%.9g,%.9g,%u,%u,%u,%u\r\n",
-      (unsigned long)timestamp,
-      record->quaternion[0], record->quaternion[1],
-      record->quaternion[2], record->quaternion[3],
-      record->llaPos[0], record->llaPos[1], record->llaPos[2],
-      record->velocity[0], record->velocity[1], record->velocity[2],
-      record->gBias[0], record->gBias[1], record->gBias[2],
-      record->aBias[0], record->aBias[1], record->aBias[2],
-      record->gSF[0], record->gSF[1], record->gSF[2],
-      record->aSF[0], record->aSF[1], record->aSF[2],
-      record->linAccel[0], record->linAccel[1], record->linAccel[2],
-      record->angularRate[0], record->angularRate[1], record->angularRate[2],
-      record->magData[0], record->magData[1], record->magData[2],
-      record->temperature, record->pressure,
-      (unsigned)record->stage1En, (unsigned)record->stage2En,
-      record->fading_memory_baro, record->fading_memory_gps,
-      (unsigned)record->blewUp,
-      record->gpsData[0], record->gpsData[1], record->gpsData[2],
-      (unsigned)baro_valid, (unsigned)mag_valid, (unsigned)gps_valid,
-      (unsigned)launched);
-
-#ifdef PERF_ANALYSIS
-  format_total_cycles += (uint32_t)(DWT->CYCCNT - format_start_cycles);
-  format_count++;
-  if (format_count == 1000U) {
-    float average_cycles = (float)format_total_cycles / 1000.0f;
-    float average_ms = (average_cycles * 1000.0f) / (float)SystemCoreClock;
-    printf("snprintf average over 1000 calls: %.2f cycles, %.4f ms\r\n",
-           average_cycles, average_ms);
-    format_count = 0U;
-    format_total_cycles = 0U;
+  FRESULT res = f_open(&file, name, FA_CREATE_NEW | FA_WRITE);
+  if (res != FR_OK) {
+    return res;
   }
-#endif
-
-  if (length < 0 || (size_t)length >= sizeof row) {
-    return FR_INVALID_PARAMETER;
+  // Seeking past the end allocates clusters without writing them.
+  res = f_lseek(&file, LOG_FILE_SECTORS * 512U);
+  if (res == FR_OK && f_size(&file) != LOG_FILE_SECTORS * 512U) {
+    res = FR_DENIED;  // card full
+  }
+  if (res == FR_OK) {
+    res = f_sync(&file);  // directory entry now has the final size
+  }
+  if (res == FR_OK) {
+    res = map_fragments(&file);
+  }
+  FRESULT close_res = f_close(&file);
+  if (res != FR_OK) {
+    return res;
+  }
+  if (close_res != FR_OK) {
+    return close_res;
   }
 
-  UINT written = 0U;
-  FRESULT result = f_write(file, row, (UINT)length, &written);
-  if (result != FR_OK) {
-    return result;
+  // Erase so stale records from old files in these clusters can't be decoded
+  // as ours. Erased sectors read 0x00 or 0xFF, never SD_LOG_MAGIC.
+  for (uint32_t i = 0U; i < frag_count; i++) {
+    const log_frag_t *f = &frags[i];
+    if (SD_EraseSectors(f->first_sector, f->first_sector + f->sectors - 1U) != SD_OK) {
+      return FR_DISK_ERR;
+    }
   }
-  return (written == (UINT)length) ? FR_OK : FR_DENIED;
+
+  frag_idx = 0U;
+  frag_pos = 0U;
+  log_state = LOG_NEED_BEGIN;
+  return FR_OK;
 }
 
+void sd_log_record(const reco_message_t *state, uint32_t time_ms, uint32_t flags)
+{
+  if (log_state == LOG_OFF || log_state == LOG_FAILED) {
+    return;
+  }
 
-#define SD_LOG_QUEUE_CAPACITY 64U
+  sd_log_record_t rec = {
+    .magic = SD_LOG_MAGIC,
+    .seq = seq++,
+    .time_ms = time_ms,
+    .flags = flags,
+    .state = *state,
+  };
 
-static reco_message_t log_queue[SD_LOG_QUEUE_CAPACITY];
-static uint32_t log_head;
-static uint32_t log_tail;
-static uint32_t log_count;
-static volatile uint32_t log_dropped;
+  if (LOG_RING_BYTES - (ring_head - ring_tail) < sizeof rec) {
+    sd_log_dropped++;  // seq still advanced, so the gap shows up in the decoded log
+    return;
+  }
 
-///**
-// * @brief Copy a record into the RAM queue or count it as dropped.
-// * @param record Record to copy.
-// */
-//static void enqueue_sd_log_record(const reco_message_t *record)
-//{
-//  if (log_count == SD_LOG_QUEUE_CAPACITY) {
-//    ++log_dropped;
-//    return;
-//  }
-//
-//  log_queue[log_head] = *record;
-//  log_head = (log_head + 1U) % SD_LOG_QUEUE_CAPACITY;
-//  ++log_count;
-//}
-//
-///**
-// * @brief Capture a timestamp and copy the logged fields from the RECO buffer.
-// * @param record Destination record.
-// * @param completed Completed sensor and EKF data.
-// */
-//static void fill_sd_log_record(const reco_message_t *completed, uint32_t timestamp_ms)
-//{
-//  record->timestamp_ms = timestamp_ms;
-//  memcpy(&record->state, completed, sizeof(reco_message_t));
-//}
-//
-//#define SD_LOG_BATCH_RECORDS 16U
-//_Static_assert(SD_LOG_QUEUE_CAPACITY % SD_LOG_BATCH_RECORDS == 0U,
-//               "Log batches must fit evenly in the queue");
-//
-//static volatile FRESULT log_result = FR_NOT_READY;
-//static bool log_open;
-//static volatile bool log_stop_requested;
-//static uint32_t batches_since_sync;
-//
-///**
-// * @brief Register the disk driver, mount FAT32, and create the log file.
-// * @return FatFs status. An existing log is preserved.
-// */
-//static FRESULT open_sd_log(void)
-//{
-//  MX_FATFS_Init();
-//
-//  if (retUSER != 0U) {
-//    return FR_NOT_ENABLED;
-//  }
-//
-//  FRESULT result = f_mount(&USERFatFS, USERPath, 1);
-//  if (result != FR_OK) {
-//    return result;
-//  }
-//
-//  if (USERFatFS.fs_type != FS_FAT32) {
-//    return FR_NO_FILESYSTEM;
-//  }
-//
-//  return f_open(&USERFile, "0:/BAMLOG.BIN", FA_WRITE | FA_CREATE_NEW);
-//}
-//
-///**
-// * @brief Write a queued batch and advance the queue after a complete write.
-// * @param flush Allow a partial batch while stopping.
-// * @return FatFs status, or FR_DENIED for a short write.
-// */
-//static FRESULT write_sd_log_batch(bool flush)
-//{
-//  if (log_count == 0U || (!flush && log_count < SD_LOG_BATCH_RECORDS))
-//  {
-//    return FR_OK;
-//  }
-//
-//  /* The tail advances in full batches until the final write. */
-//  const uint32_t records = log_count < SD_LOG_BATCH_RECORDS
-//      ? log_count : SD_LOG_BATCH_RECORDS;
-//  const UINT bytes = records * sizeof log_queue[0];
-//  UINT written = 0U;
-//
-//  FRESULT result = f_write(&USERFile, &log_queue[log_tail], bytes, &written);
-//
-//  if (result != FR_OK)
-//  {
-//    return result;
-//  }
-//
-//  if (written != bytes)
-//  {
-//    return FR_DENIED;
-//  }
-//
-//  log_tail = (log_tail + records) % SD_LOG_QUEUE_CAPACITY;
-//  log_count -= records;
-//
-//  if (!flush && ++batches_since_sync == 8U)
-//  {
-//    batches_since_sync = 0U;
-//    return f_sync(&USERFile);
-//  }
-//
-//  return FR_OK;
-//}
-//
-///** @brief Drain pending records, close the file, and preserve the first error. */
-//static void stop_sd_log(void)
-//{
-//  if (!log_open)
-//  {
-//    return;
-//  }
-//
-//  while (log_count > 0U && log_result == FR_OK)
-//  {
-//    log_result = write_sd_log_batch(true);
-//  }
-//
-//  FRESULT result = f_close(&USERFile);
-//  if (log_result == FR_OK)
-//  {
-//    log_result = result;
-//  }
-//  log_open = false;
-//}
-//
-//void SD_Logger_Init(void)
-//{
-//  log_result = open_sd_log();
-//  log_open = (log_result == FR_OK);
-//}
-//
-//void SD_Logger_PollStop(void)
-//{
-//  if (log_stop_requested)
-//  {
-//    log_stop_requested = false;
-//    stop_sd_log();
-//  }
-//}
-//
-//void SD_Logger_Record(const reco_message_t *completed)
-//{
-//  if (log_open && log_result == FR_OK)
-//  {
-//    sd_log_record_t record;
-//    fill_sd_log_record(&record, completed);
-//    enqueue_sd_log_record(&record);
-//    log_result = write_sd_log_batch(false);
-//  }
-//}
+  uint32_t at = ring_head % LOG_RING_BYTES;
+  uint32_t first = LOG_RING_BYTES - at;
+  if (first >= sizeof rec) {
+    memcpy(&ring[at], &rec, sizeof rec);
+  } else {
+    memcpy(&ring[at], &rec, first);
+    memcpy(ring, (const uint8_t *)&rec + first, sizeof rec - first);
+  }
+  ring_head += sizeof rec;
+}
+
+void sd_log_poll(void)
+{
+  if (log_state == LOG_OFF || log_state == LOG_FAILED) {
+    return;
+  }
+
+  SD_Status s = SD_StreamPoll();
+  if (s == SD_BUSY) {
+    return;
+  }
+  if (s != SD_OK) {
+    log_state = LOG_FAILED;
+    return;
+  }
+
+  // Card is idle: start at most one new operation, then return.
+  if (ring_head - ring_tail < 512U) {
+    return;  // not a full sector queued yet
+  }
+
+  if (log_state == LOG_NEED_BEGIN) {
+    if (SD_StreamBegin(frags[frag_idx].first_sector) != SD_OK) {
+      log_state = LOG_FAILED;
+      return;
+    }
+    log_state = LOG_STREAMING;
+  }
+
+  if (frag_pos == frags[frag_idx].sectors) {
+    // End of this run of sectors: stop, then begin at the next one
+    // (or wrap to the start of the file).
+    SD_StreamEnd();
+    frag_idx = (frag_idx + 1U) % frag_count;
+    frag_pos = 0U;
+    log_state = LOG_NEED_BEGIN;
+    return;
+  }
+
+  // Sectors are 512-aligned in the ring, so each one is contiguous.
+  // SD_StreamWrite copies it, so the slot can be reused immediately.
+  if (SD_StreamWrite(&ring[ring_tail % LOG_RING_BYTES]) != SD_OK) {
+    log_state = LOG_FAILED;
+    return;
+  }
+  ring_tail += 512U;
+  frag_pos++;
+}
+
+bool sd_log_failed(void)
+{
+  return log_state == LOG_FAILED;
+}

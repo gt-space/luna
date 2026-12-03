@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Decode a BAM flight log (BAMnnnnn.BIN) into CSV.
+
+The file is a circular buffer of 220-byte records (sd_log_record_t in
+Core/Inc/sd_logger.h). Unwritten space is erased (0x00/0xFF), so we keep every
+record with a valid magic and sort by seq. Gaps in seq are dropped samples.
+
+    python bamlog_to_csv.py BAM00001.BIN [out.csv]
+    python bamlog_to_csv.py --selftest
+"""
+import csv
+import struct
+import sys
+
+MAGIC = 0x314D4142  # "BAM1"
+
+# Mirrors sd_log_record_t + reco_message_t (Core/Inc/comms.h). Keep in sync.
+RECORD = struct.Struct("<IIII" "43f" "3B10B4B3x" "3f")
+assert RECORD.size == 220
+
+def _vec(name, n):
+    return [f"{name}{i}" for i in range(n)]
+
+COLUMNS = (
+    ["seq", "time_ms", "launched", "baroV", "magV", "gpsV"]
+    + _vec("q", 4) + ["long", "lat", "alt"] + ["vn", "ve", "vd"]
+    + _vec("gb", 3) + _vec("ab", 3) + _vec("gsf", 3) + _vec("asf", 3)
+    + _vec("accel", 3) + _vec("gyro", 3) + _vec("mag", 3)
+    + ["temp", "pressure", "v_rail_3v3", "isns_stm32_filt", "isns_imua_filt",
+       "isns_baroa_filt", "isns_maga_filt", "v_rail_5v", "v_rail_12v", "status",
+       "fade_baro", "fade_gps"]
+    + ["stage1", "stage2", "received"] + _vec("fault", 10)
+    + ["blewUp", "drougeTimerEnable", "mainTimerEnable", "rbf_enabled"]
+    + _vec("gpsData", 3)
+)
+
+
+def decode(data):
+    """Return (rows sorted by seq, number of dropped samples)."""
+    rows = []
+    for off in range(0, len(data) - RECORD.size + 1, RECORD.size):
+        magic, seq, time_ms, flags, *rest = RECORD.unpack_from(data, off)
+        if magic != MAGIC:
+            continue
+        rows.append([seq, time_ms] + [(flags >> b) & 1 for b in range(4)] + rest)
+    rows.sort(key=lambda r: r[0])
+    dropped = sum(b[0] - a[0] - 1 for a, b in zip(rows, rows[1:]))
+    return rows, dropped
+
+
+def selftest():
+    def rec(seq):
+        return RECORD.pack(MAGIC, seq, seq * 5, 0b1011, *([1.5] * 43),
+                           *([0] * 17), 7.0, 8.0, 9.0)
+    # Wrapped buffer: newest (3, 4) overwrote the oldest; seq 1 was dropped;
+    # tail is erased space.
+    data = rec(3) + rec(4) + rec(0) + rec(2) + b"\xff" * RECORD.size + b"\x00" * 300
+    rows, dropped = decode(data)
+    assert [r[0] for r in rows] == [0, 2, 3, 4], rows
+    assert dropped == 1
+    assert rows[0][2:6] == [1, 1, 0, 1]
+    assert rows[0][-3:] == [7.0, 8.0, 9.0]
+    assert len(rows[0]) == len(COLUMNS)
+    print("selftest ok")
+
+
+def main():
+    if sys.argv[1:] == ["--selftest"]:
+        return selftest()
+    if not 2 <= len(sys.argv) <= 3:
+        sys.exit(__doc__)
+    src = sys.argv[1]
+    dst = sys.argv[2] if len(sys.argv) == 3 else src.rsplit(".", 1)[0] + ".csv"
+    with open(src, "rb") as f:
+        rows, dropped = decode(f.read())
+    with open(dst, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(COLUMNS)
+        w.writerows(rows)
+    print(f"{len(rows)} records -> {dst} ({dropped} dropped)")
+
+
+if __name__ == "__main__":
+    main()

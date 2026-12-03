@@ -513,25 +513,15 @@ int main(void)
    	 bool update_gps_fmf = false;
    	 bool update_baro_fmf = atomic_load(&baroEventCount);
 
-   	 // Open flight log file
-     static FIL flightLogFile;
-     bool flightLogOpen = false;
+   	 // Open the flight log: new BAMnnnnn.BIN, preallocated and erased (can
+   	 // take a few seconds). After this FatFS is off limits; the log streams
+   	 // to the card in the background via sd_log_poll().
      if (sd_mount_result != FR_OK) {
        doubleBuffReco[writeIdx].status = (float32_t) FATFS_MOUNT_ERROR;
        doubleBuffReco[sendIdx].status = (float32_t) FATFS_MOUNT_ERROR;
-     } else {
-       FRESULT flightLogOpenResult = sd_open_new_file(
-           &flightLogFile, "0:/data.csv");
-       if (flightLogOpenResult != FR_OK) {
-         doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
-         doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
-       } else if (write_state_vector_header(&flightLogFile) != FR_OK) {
-         doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-         doubleBuffReco[sendIdx].status = (float32_t) FATFS_WRITE_ERROR;
-         (void)f_close(&flightLogFile);
-       } else {
-         flightLogOpen = true;
-       }
+     } else if (sd_log_open() != FR_OK) {
+       doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
+       doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
      }
 
    	// Variables that measure how much time we have had a negative downwards velocity
@@ -564,8 +554,6 @@ int main(void)
    	#ifdef PERF_ANALYSIS
    	volatile uint32_t times[2];
    	volatile uint32_t cycles[2];
-	uint32_t writeStateVectorCount = 0;
-	uint64_t writeStateVectorTotalCycles = 0;
    	#endif
 
   while (1)
@@ -761,34 +749,20 @@ int main(void)
 	      PERF_END(PERF_21x21_MEMCPY, 6);
 	      memcpy(&doubleBuffReco[writeIdx], xPrev.pData, 22*sizeof(float32_t));
 
-	      // Write the completed sample while writeIdx still points to it.
-		  if (flightLogOpen) {
-			PERF_START(9);
-			#ifdef PERF_ANALYSIS
-			uint32_t writeStateVectorStartCycles = DWT->CYCCNT;
-			#endif
-			FRESULT flightLogWriteResult = write_state_vector(
-				&flightLogFile, &doubleBuffReco[writeIdx], get_system_time(),
-				launched, baroValid, magValid, gpsValid);
-			#ifdef PERF_ANALYSIS
-			writeStateVectorTotalCycles += (uint32_t)(DWT->CYCCNT - writeStateVectorStartCycles);
-			writeStateVectorCount++;
-			if (writeStateVectorCount == 1000U) {
-				float averageCycles = (float)writeStateVectorTotalCycles / 1000.0f;
-				float averageMs = (averageCycles * 1000.0f) / (float)SystemCoreClock;
-				printf("write_state_vector average over 1000 calls: %.2f cycles, %.4f ms\r\n",
-					   averageCycles, averageMs);
-				writeStateVectorCount = 0;
-				writeStateVectorTotalCycles = 0;
-			}
-			#endif
-			PERF_END(PERF_WRITE_STATE_VECTOR, 9);
+	      // Queue the completed sample while writeIdx still points to it, then
+	      // advance the background SD stream by at most one block. Neither call
+	      // waits on the card.
+		  PERF_START(9);
+		  sd_log_record(&doubleBuffReco[writeIdx], get_system_time(),
+				(launched ? SD_LOG_FLAG_LAUNCHED : 0U) |
+				(baroValid ? SD_LOG_FLAG_BARO_VALID : 0U) |
+				(magValid ? SD_LOG_FLAG_MAG_VALID : 0U) |
+				(gpsValid ? SD_LOG_FLAG_GPS_VALID : 0U));
+		  sd_log_poll();
+		  PERF_END(PERF_WRITE_STATE_VECTOR, 9);
 
-			if (flightLogWriteResult != FR_OK) {
-			  doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
-			  (void)f_close(&flightLogFile);
-			  flightLogOpen = false;
-			}
+		  if (sd_log_failed()) {
+			doubleBuffReco[writeIdx].status = (float32_t) FATFS_WRITE_ERROR;
 		  }
 
 	      // Switch the sending and writing buffer for RECO-FC commnication.
@@ -1392,7 +1366,7 @@ static void MX_SPI6_Init(void)
   hspi6.Init.MasterSSIdleness = SPI_MASTER_SS_IDLENESS_00CYCLE;
   hspi6.Init.MasterInterDataIdleness = SPI_MASTER_INTERDATA_IDLENESS_00CYCLE;
   hspi6.Init.MasterReceiverAutoSusp = SPI_MASTER_RX_AUTOSUSP_DISABLE;
-  hspi6.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_DISABLE;
+  hspi6.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_ENABLE;
   hspi6.Init.IOSwap = SPI_IO_SWAP_DISABLE;
   hspi6.Init.ReadyMasterManagement = SPI_RDY_MASTER_MANAGEMENT_INTERNALLY;
   hspi6.Init.ReadyPolarity = SPI_RDY_POLARITY_HIGH;

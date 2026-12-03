@@ -29,7 +29,8 @@
 
 typedef enum {
     SD_OK = 0,
-    SD_ERROR
+    SD_ERROR,
+    SD_BUSY   // non-blocking stream still working; poll again later
 } SD_Status;
 
 extern uint8_t card_initialized;
@@ -40,5 +41,18 @@ SD_Status SD_WriteBlocks(const uint8_t *buff, uint32_t sector, uint32_t count);
 SD_Status SD_ReadMultiBlocks(uint8_t *buff, uint32_t sector, uint32_t count);
 SD_Status SD_WriteMultiBlocks(const uint8_t *buff, uint32_t sector, uint32_t count);
 uint8_t sd_is_sdhc(void);
+
+/* Erase sectors [first, last] (blocking, can take seconds: boot only). */
+SD_Status SD_EraseSectors(uint32_t first, uint32_t last);
+
+/*
+ * Non-blocking multi-block write stream (CMD25). Once begun, the card is owned
+ * by the stream: FatFS and the blocking functions above must not be used.
+ * Only call Begin/Write/End after SD_StreamPoll() returned SD_OK.
+ */
+SD_Status SD_StreamBegin(uint32_t sector);       // blocking command, ~tens of us
+SD_Status SD_StreamWrite(const uint8_t *block);  // copies 512 B, starts DMA, returns
+void      SD_StreamEnd(void);                    // stop token; card goes busy
+SD_Status SD_StreamPoll(void);                   // SD_OK ready, SD_BUSY, SD_ERROR
 
 #endif // __SD_SPI_H__

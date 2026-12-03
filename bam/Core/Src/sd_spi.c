@@ -60,28 +60,72 @@ static uint8_t SD_ReceiveByte(void) {
     return data;
 }
 
-static void SD_TransmitBuffer(const uint8_t *buffer, uint16_t len) {
+// A 512-byte block takes ~256 us at 16 MHz, so 10 ms only trips on a DMA/SPI fault.
+#define SD_DMA_TIMEOUT_MS   10U
+// SD spec worst-case write busy: 250 ms (SDHC), 500 ms (SDXC).
+#define SD_BUSY_TIMEOUT_MS  500U
+
+#if USE_DMA
+static SD_Status SD_WaitDma(volatile int *done) {
+    uint32_t start = HAL_GetTick();
+    while (!*done) {
+        if (HAL_GetTick() - start > SD_DMA_TIMEOUT_MS) {
+            HAL_SPI_Abort(&SD_SPI_HANDLE);
+            return SD_ERROR;
+        }
+    }
+    return SD_OK;
+}
+#endif
+
+// Boot-time erase of the whole preallocated log; cards may take seconds.
+#define SD_ERASE_TIMEOUT_MS 30000U
+
+// Card holds MISO low while programming a block. Never spin forever: a card
+// that browns out or loses contact in flight must not stall the main loop.
+static SD_Status SD_WaitNotBusyFor(uint32_t timeout_ms) {
+    uint32_t start = HAL_GetTick();
+    while (SD_ReceiveByte() == 0) {
+        if (HAL_GetTick() - start > timeout_ms) return SD_ERROR;
+    }
+    return SD_OK;
+}
+
+static SD_Status SD_WaitNotBusy(void) {
+    return SD_WaitNotBusyFor(SD_BUSY_TIMEOUT_MS);
+}
+
+static SD_Status SD_TransmitBuffer(const uint8_t *buffer, uint16_t len) {
 #if USE_DMA
     dma_tx_done = 0;
-    HAL_SPI_Transmit_DMA(&SD_SPI_HANDLE, (uint8_t *)buffer, len);
-    while (!dma_tx_done);
+    if (HAL_SPI_Transmit_DMA(&SD_SPI_HANDLE, (uint8_t *)buffer, len) != HAL_OK) return SD_ERROR;
+    return SD_WaitDma(&dma_tx_done);
 #else
-    HAL_SPI_Transmit(&SD_SPI_HANDLE, (uint8_t *)buffer, len, HAL_MAX_DELAY);
+    return HAL_SPI_Transmit(&SD_SPI_HANDLE, (uint8_t *)buffer, len, HAL_MAX_DELAY) == HAL_OK ? SD_OK : SD_ERROR;
 #endif
 }
 
-static void SD_ReceiveBuffer(uint8_t *buffer, uint16_t len) {
+static SD_Status SD_ReceiveBuffer(uint8_t *buffer, uint16_t len) {
 #if USE_DMA
 	static uint8_t tx_dummy[512];
     for (int i = 0; i < len; i++) tx_dummy[i] = 0xFF;  // Fill with 0xFF
     dma_rx_done = 0;
-	HAL_SPI_TransmitReceive_DMA(&SD_SPI_HANDLE, tx_dummy, buffer, len);
-    while (!dma_rx_done);
+	if (HAL_SPI_TransmitReceive_DMA(&SD_SPI_HANDLE, tx_dummy, buffer, len) != HAL_OK) return SD_ERROR;
+    return SD_WaitDma(&dma_rx_done);
 #else
     for (uint16_t i = 0; i < len; i++) {
         buffer[i] = SD_ReceiveByte();
     }
+    return SD_OK;
 #endif
+}
+
+// After a timeout the card is in an unknown state; refuse further I/O so
+// FatFS (e.g. the f_close in the main loop) fails fast instead of re-waiting.
+static SD_Status SD_Fail(void) {
+    SD_CS_HIGH();
+    card_initialized = 0;
+    return SD_ERROR;
 }
 
 static SD_Status SD_WaitReady(void) {
@@ -194,7 +238,7 @@ SD_Status SD_ReadBlocks(uint8_t *buff, uint32_t sector, uint32_t count) {
             return SD_ERROR;
         }
 
-        SD_ReceiveBuffer(buff, 512);
+        if (SD_ReceiveBuffer(buff, 512) != SD_OK) return SD_Fail();
         SD_ReceiveByte();  // CRC
         SD_ReceiveByte();
         SD_CS_HIGH();
@@ -229,7 +273,7 @@ SD_Status SD_ReadMultiBlocks(uint8_t *buff, uint32_t sector, uint32_t count) {
             return SD_ERROR;
         }
 
-        SD_ReceiveBuffer(buff, 512);
+        if (SD_ReceiveBuffer(buff, 512) != SD_OK) return SD_Fail();
         SD_ReceiveByte();  // discard CRC
         SD_ReceiveByte();
 
@@ -255,7 +299,7 @@ SD_Status SD_WriteBlocks(const uint8_t *buff, uint32_t sector, uint32_t count) {
         }
 
         SD_TransmitByte(0xFE);
-        SD_TransmitBuffer(buff, 512);
+        if (SD_TransmitBuffer(buff, 512) != SD_OK) return SD_Fail();
         SD_TransmitByte(0xFF);
         SD_TransmitByte(0xFF);
 
@@ -265,7 +309,7 @@ SD_Status SD_WriteBlocks(const uint8_t *buff, uint32_t sector, uint32_t count) {
             return SD_ERROR;
         }
 
-        while (SD_ReceiveByte() == 0);
+        if (SD_WaitNotBusy() != SD_OK) return SD_Fail();
         SD_CS_HIGH();
         SD_TransmitByte(0xFF);
 
@@ -288,7 +332,7 @@ SD_Status SD_WriteMultiBlocks(const uint8_t *buff, uint32_t sector, uint32_t cou
     while (count--) {
         SD_TransmitByte(0xFC);  // Start multi-block write token
 
-        SD_TransmitBuffer((uint8_t *)buff, 512);
+        if (SD_TransmitBuffer((uint8_t *)buff, 512) != SD_OK) return SD_Fail();
         SD_TransmitByte(0xFF);  // dummy CRC
         SD_TransmitByte(0xFF);
 
@@ -298,15 +342,104 @@ SD_Status SD_WriteMultiBlocks(const uint8_t *buff, uint32_t sector, uint32_t cou
             return SD_ERROR;
         }
 
-        while (SD_ReceiveByte() == 0);  // busy wait
+        if (SD_WaitNotBusy() != SD_OK) return SD_Fail();
         buff += 512;
     }
 
     SD_TransmitByte(0xFD);  // STOP_TRAN token
-    while (SD_ReceiveByte() == 0);  // busy wait
+    if (SD_WaitNotBusy() != SD_OK) return SD_Fail();
 
     SD_CS_HIGH();
     SD_TransmitByte(0xFF);
 
     return SD_OK;
+}
+
+SD_Status SD_EraseSectors(uint32_t first, uint32_t last) {
+    if (!card_initialized) return SD_ERROR;
+    if (!sdhc) { first *= 512; last *= 512; }
+
+    SD_CS_LOW();
+    if (SD_SendCommand(32, first, 0xFF) != 0x00 ||   // ERASE_WR_BLK_START
+        SD_SendCommand(33, last, 0xFF) != 0x00 ||    // ERASE_WR_BLK_END
+        SD_SendCommand(38, 0, 0xFF) != 0x00) {       // ERASE
+        SD_CS_HIGH();
+        return SD_ERROR;
+    }
+    if (SD_WaitNotBusyFor(SD_ERASE_TIMEOUT_MS) != SD_OK) return SD_Fail();
+    SD_CS_HIGH();
+    SD_TransmitByte(0xFF);
+    return SD_OK;
+}
+
+/***************************************************************
+ * Non-blocking multi-block write stream.
+ * One DMA transfer carries token + block + CRC, so the card starts
+ * programming as soon as the DMA finishes; SD_StreamPoll() then checks
+ * the data response and busy state one byte at a time, never spinning.
+ ***************************************************************/
+#if !USE_DMA
+#error "SD stream requires USE_DMA"
+#endif
+
+static uint8_t stream_buf[1 + 512 + 2];  // 0xFC token, data, dummy CRC
+static enum { STREAM_IDLE, STREAM_DMA, STREAM_BUSY } stream_state = STREAM_IDLE;
+static uint32_t stream_t0;
+
+static SD_Status SD_StreamFail(void) {
+    stream_state = STREAM_IDLE;
+    return SD_Fail();
+}
+
+SD_Status SD_StreamBegin(uint32_t sector) {
+    if (!card_initialized) return SD_ERROR;
+    if (!sdhc) sector *= 512;
+    SD_CS_LOW();  // held low for the whole stream; SPI6 only talks to the card
+    if (SD_SendCommand(25, sector, 0xFF) != 0x00) return SD_StreamFail();
+    return SD_OK;
+}
+
+SD_Status SD_StreamWrite(const uint8_t *block) {
+    stream_buf[0] = 0xFC;
+    memcpy(&stream_buf[1], block, 512);
+    stream_buf[513] = 0xFF;
+    stream_buf[514] = 0xFF;
+    dma_tx_done = 0;
+    if (HAL_SPI_Transmit_DMA(&SD_SPI_HANDLE, stream_buf, sizeof stream_buf) != HAL_OK) {
+        return SD_StreamFail();
+    }
+    stream_state = STREAM_DMA;
+    stream_t0 = HAL_GetTick();
+    return SD_OK;
+}
+
+void SD_StreamEnd(void) {
+    SD_TransmitByte(0xFD);  // STOP_TRAN token
+    SD_ReceiveByte();       // one byte before the card signals busy
+    stream_state = STREAM_BUSY;
+    stream_t0 = HAL_GetTick();
+}
+
+SD_Status SD_StreamPoll(void) {
+    if (stream_state == STREAM_DMA) {
+        if (!dma_tx_done) {
+            if (HAL_GetTick() - stream_t0 > SD_DMA_TIMEOUT_MS) {
+                HAL_SPI_Abort(&SD_SPI_HANDLE);
+                return SD_StreamFail();
+            }
+            return SD_BUSY;
+        }
+        // Data response token comes right after the CRC: xxx0_0101 = accepted.
+        if ((SD_ReceiveByte() & 0x1F) != 0x05) return SD_StreamFail();
+        stream_state = STREAM_BUSY;
+        stream_t0 = HAL_GetTick();
+    }
+    if (stream_state == STREAM_BUSY) {
+        if (SD_ReceiveByte() == 0x00) {
+            if (HAL_GetTick() - stream_t0 > SD_BUSY_TIMEOUT_MS) return SD_StreamFail();
+            return SD_BUSY;
+        }
+        stream_state = STREAM_IDLE;
+    }
+    return card_initialized ? SD_OK : SD_ERROR;
 }
