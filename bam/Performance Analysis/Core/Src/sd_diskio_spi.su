@@ -1,0 +1,5 @@
+../Core/Src/sd_diskio_spi.c:23:9:SD_disk_status	0	static
+../Core/Src/sd_diskio_spi.c:49:9:SD_disk_ioctl	0	static
+../Core/Src/sd_diskio_spi.c:29:9:SD_disk_initialize	8	static
+../Core/Src/sd_diskio_spi.c:36:9:SD_disk_read	8	static
+../Core/Src/sd_diskio_spi.c:43:9:SD_disk_write	8	static

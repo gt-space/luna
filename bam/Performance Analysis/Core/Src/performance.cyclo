@@ -1,0 +1,4 @@
+../Core/Src/performance.c:162:6:perf_print	7
+../Core/Src/performance.c:74:6:perf_update	4
+../Core/Src/performance.c:96:6:perf_main_loop_time	2
+../Core/Src/performance.c:129:6:perf_init	3

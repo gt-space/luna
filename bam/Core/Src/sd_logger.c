@@ -8,8 +8,8 @@
 #include <string.h>
 
 /* Records must line up again after the file wraps:
- * lcm(220, 512) = 28160 B = 55 sectors, so the file is a multiple of 55. */
-#define LOG_FILE_SECTORS (55U * 2383U)  // 64 MiB ~= 25 min at 200 Hz
+ * lcm(208, 512) = 6656 B = 13 sectors, so the file is a multiple of 13. */
+#define LOG_FILE_SECTORS (13U * 10082U)  // about 64 MiB, ~= 27 min at 200 Hz
 _Static_assert((LOG_FILE_SECTORS * 512U) % sizeof(sd_log_record_t) == 0U,
                "Log file must hold a whole number of records");
 

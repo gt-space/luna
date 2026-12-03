@@ -1,0 +1,15 @@
+../Core/Src/sd_spi.c:141:16:SD_SendCommand	48	static
+../Core/Src/sd_spi.c:141:16:SD_SendCommand.constprop	48	static
+../Core/Src/sd_spi.c:44:6:HAL_SPI_TxCpltCallback	0	static
+../Core/Src/sd_spi.c:48:6:HAL_SPI_TxRxCpltCallback	0	static
+../Core/Src/sd_spi.c:160:9:sd_is_sdhc	0	static
+../Core/Src/sd_spi.c:165:11:SD_SPI_Init	64	static
+../Core/Src/sd_spi.c:252:11:SD_ReadMultiBlocks	56	static
+../Core/Src/sd_spi.c:219:11:SD_ReadBlocks	48	static
+../Core/Src/sd_spi.c:322:11:SD_WriteMultiBlocks	64	static
+../Core/Src/sd_spi.c:290:11:SD_WriteBlocks	48	static
+../Core/Src/sd_spi.c:358:11:SD_EraseSectors	56	static
+../Core/Src/sd_spi.c:394:11:SD_StreamBegin	16	static
+../Core/Src/sd_spi.c:402:11:SD_StreamWrite	16	static
+../Core/Src/sd_spi.c:416:6:SD_StreamEnd	32	static
+../Core/Src/sd_spi.c:423:11:SD_StreamPoll	40	static

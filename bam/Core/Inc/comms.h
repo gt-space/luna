@@ -31,7 +31,6 @@ typedef enum {
 	GPS_FIX_ENABLED = 1,
 };
 
-// 204 bytes
 typedef struct __attribute__((packed)) {
 		float32_t quaternion[4]; // attitude of vehicle
 		float32_t llaPos[3]; // position of vehicle in long, lat, and altitude frame
@@ -45,11 +44,9 @@ typedef struct __attribute__((packed)) {
 		float32_t magData[3]; // XYZ Magnetometer Data
 		float32_t temperature; // Temperature from barometer
 		float32_t pressure;    // Pressure from barometer
-		float32_t v_rail_3v3;  // Channel 1 Driver 1 Voltage (VREF-FB1-A)
-		float32_t isns_stm32_filt;  // Channel 1 Driver 2 Voltage (VREF-FB1-B)
-		float32_t isns_imua_filt;  // Channel 2 Driver 1 Voltage (VREF-FB2-A)
+		float32_t gpsData[3]; // Raw GPS position measurement (LLA) Starts at Channel 1 Driver 1 Voltage (VREF-FB1-A)
 		float32_t isns_baroa_filt;  // Channel 2 Driver 2 Voltage (VREF-FB2-B)
-		float32_t isns_maga_filt; // Recovery Driver 1 current
+		float32_t isns_maga_filt; // Recovery Driver 1 current error for gps
 		float32_t v_rail_5v; // Recovery Driver 2 current
 		float32_t v_rail_12v; // 24 V Rail Voltage
 		float32_t  status; // 3.3 V Rail Voltage
@@ -64,7 +61,6 @@ typedef struct __attribute__((packed)) {
 		uint8_t mainTimerEnable;   // When high, timer will be used over altimeter for main
 		uint8_t rbf_enabled;	 // When high, RBF is installed and vice versa
 		uint8_t padding[3];      // Random shit to keep this struct divisble by 4
-		float32_t gpsData[3]; // Raw GPS position measurement (LLA)
 } reco_message_t;
 
 typedef struct {
@@ -81,7 +77,7 @@ typedef struct __attribute__((packed)) {
 	uint8_t opcode;
 	uint8_t padding1[3];
 	state_vector_t state_vector;
-	uint8_t padding2[112];
+	uint8_t padding2[100];
 } state_vector_message_t;
 
 typedef struct __attribute__((packed)) {
@@ -91,7 +87,7 @@ typedef struct __attribute__((packed)) {
 	float32_t nu_gu_mat[9];
 	float32_t nu_av_mat[9];
 	float32_t nu_au_mat[9];
-	uint8_t padding2[56];
+	uint8_t padding2[44];
 } process_noise_t;
 
 typedef struct __attribute__((packed)) {
@@ -99,7 +95,7 @@ typedef struct __attribute__((packed)) {
 	uint8_t padding1[3];
 	float32_t gpsNoiseMatrix[9];
 	float32_t barometer_noise;
-	uint8_t padding2[160];
+	uint8_t padding2[148];
 } measurement_noise_t;
 
 typedef struct __attribute__((packed)) {
@@ -112,7 +108,7 @@ typedef struct __attribute__((packed)) {
 	float32_t abias_unc0[3];
 	float32_t gsf_unc0[3];
 	float32_t asf_unc0[3];
-	uint8_t padding2[116];
+	uint8_t padding2[104];
 } initial_covariance_t;
 
 typedef struct __attribute__((packed)) {
@@ -122,7 +118,7 @@ typedef struct __attribute__((packed)) {
 	float32_t mainTimer;
 	uint8_t   drougeTimerEnable;
 	uint8_t   mainTimerEnable;
-	uint8_t padding2[190];
+	uint8_t padding2[178];
 } timer_values_t;
 
 typedef struct __attribute__((packed)) {
@@ -135,7 +131,7 @@ typedef struct __attribute__((packed)) {
 	float32_t ground_baro_fmf_parameter;
 	float32_t flight_gps_fmf_parameter;
 	float32_t ground_gps_fmf_parameter;
-	uint8_t padding2[172];
+	uint8_t padding2[160];
 } altimeter_offsets_t;
 
 
@@ -146,16 +142,23 @@ typedef struct __attribute__((packed)) {
 	float32_t gpsVel[3];
 	float32_t gpsLLA[3];
 	bool valid;
-	uint8_t padding2[175];
+	uint8_t padding2[163];
 } fc_message_t;
 
-_Static_assert(sizeof(reco_message_t) == 204U, "Unexpected reco message size");
-_Static_assert(sizeof(state_vector_message_t) == sizeof(reco_message_t), "State vector packet size mismatch");
-_Static_assert(sizeof(process_noise_t) == sizeof(reco_message_t), "Process noise packet size mismatch");
-_Static_assert(sizeof(measurement_noise_t) == sizeof(reco_message_t), "Measurement packet size mismatch");
-_Static_assert(sizeof(initial_covariance_t) == sizeof(reco_message_t), "Covariance packet size mismatch");
-_Static_assert(sizeof(timer_values_t) == sizeof(reco_message_t), "Timer packet size mismatch");
-_Static_assert(sizeof(altimeter_offsets_t) == sizeof(reco_message_t), "Altimeter packet size mismatch");
-_Static_assert(sizeof(fc_message_t) == sizeof(reco_message_t), "FC packet size mismatch");
+/* All communication packets share the same 192-byte wire size. */
+_Static_assert(sizeof(reco_message_t) == 192U, "reco_message_t must be 192 bytes");
+_Static_assert(sizeof(state_vector_message_t) == 192U,
+		"state_vector_message_t must be 192 bytes");
+_Static_assert(sizeof(process_noise_t) == 192U,
+		"process_noise_t must be 192 bytes");
+_Static_assert(sizeof(measurement_noise_t) == 192U,
+		"measurement_noise_t must be 192 bytes");
+_Static_assert(sizeof(initial_covariance_t) == 192U,
+		"initial_covariance_t must be 192 bytes");
+_Static_assert(sizeof(timer_values_t) == 192U,
+		"timer_values_t must be 192 bytes");
+_Static_assert(sizeof(altimeter_offsets_t) == 192U,
+		"altimeter_offsets_t must be 192 bytes");
+_Static_assert(sizeof(fc_message_t) == 192U, "fc_message_t must be 192 bytes");
 
 #endif

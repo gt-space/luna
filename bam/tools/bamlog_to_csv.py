@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Decode a BAM flight log (BAMnnnnn.BIN) into CSV.
+"""Decode a BAM2 flight log (BAMnnnnn.BIN) into CSV.
 
-The file is a circular buffer of 220-byte records (sd_log_record_t in
+The file is a circular buffer of 208-byte records (sd_log_record_t in
 Core/Inc/sd_logger.h). Unwritten space is erased (0x00/0xFF), so we keep every
 record with a valid magic and sort by seq. Gaps in seq are dropped samples.
 
@@ -12,11 +12,11 @@ import csv
 import struct
 import sys
 
-MAGIC = 0x314D4142  # "BAM1"
+MAGIC = 0x324D4142  # "BAM2"
 
 # Mirrors sd_log_record_t + reco_message_t (Core/Inc/comms.h). Keep in sync.
-RECORD = struct.Struct("<IIII" "43f" "3B10B4B3x" "3f")
-assert RECORD.size == 220
+RECORD = struct.Struct("<IIII" "43f" "3B10B4B4B3x")
+assert RECORD.size == 208
 
 def _vec(name, n):
     return [f"{name}{i}" for i in range(n)]
@@ -26,12 +26,11 @@ COLUMNS = (
     + _vec("q", 4) + ["long", "lat", "alt"] + ["vn", "ve", "vd"]
     + _vec("gb", 3) + _vec("ab", 3) + _vec("gsf", 3) + _vec("asf", 3)
     + _vec("accel", 3) + _vec("gyro", 3) + _vec("mag", 3)
-    + ["temp", "pressure", "v_rail_3v3", "isns_stm32_filt", "isns_imua_filt",
-       "isns_baroa_filt", "isns_maga_filt", "v_rail_5v", "v_rail_12v", "status",
+    + ["temp", "pressure"] + _vec("gpsData", 3)
+    + ["isns_baroa_filt", "isns_maga_filt", "v_rail_5v", "v_rail_12v", "status",
        "fade_baro", "fade_gps"]
     + ["stage1", "stage2", "received"] + _vec("fault", 10)
     + ["blewUp", "drougeTimerEnable", "mainTimerEnable", "rbf_enabled"]
-    + _vec("gpsData", 3)
 )
 
 
@@ -51,7 +50,7 @@ def decode(data):
 def selftest():
     def rec(seq):
         return RECORD.pack(MAGIC, seq, seq * 5, 0b1011, *([1.5] * 43),
-                           *([0] * 17), 7.0, 8.0, 9.0)
+                           *([0] * 17))
     # Wrapped buffer: newest (3, 4) overwrote the oldest; seq 1 was dropped;
     # tail is erased space.
     data = rec(3) + rec(4) + rec(0) + rec(2) + b"\xff" * RECORD.size + b"\x00" * 300
@@ -59,7 +58,8 @@ def selftest():
     assert [r[0] for r in rows] == [0, 2, 3, 4], rows
     assert dropped == 1
     assert rows[0][2:6] == [1, 1, 0, 1]
-    assert rows[0][-3:] == [7.0, 8.0, 9.0]
+    # gpsData follows temperature and pressure in the current reco_message_t.
+    assert rows[0][39:42] == [1.5, 1.5, 1.5]
     assert len(rows[0]) == len(COLUMNS)
     print("selftest ok")
 

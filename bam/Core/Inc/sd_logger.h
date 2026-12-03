@@ -20,7 +20,7 @@
 #include "comms.h"
 #include "fatfs.h"
 
-#define SD_LOG_MAGIC 0x314D4142U  // "BAM1" little-endian; bump on layout change
+#define SD_LOG_MAGIC 0x324D4142U  // "BAM2" little-endian; bump on layout change
 
 #define SD_LOG_FLAG_LAUNCHED   (1U << 0)
 #define SD_LOG_FLAG_BARO_VALID (1U << 1)
@@ -35,7 +35,7 @@ typedef struct __attribute__((packed)) {
   reco_message_t state;
 } sd_log_record_t;
 
-_Static_assert(sizeof(sd_log_record_t) == 220U,
+_Static_assert(sizeof(sd_log_record_t) == 208U,
                "Update tools/bamlog_to_csv.py and SD_LOG_MAGIC");
 
 /** Samples lost because the ring was full (card stalled > ring capacity). */

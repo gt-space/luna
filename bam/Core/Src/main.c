@@ -179,7 +179,17 @@ volatile uint32_t launchTime = 0;
 // in doubleBuffReco and fcData are safe to write and which will take in data/send data to
 // FC
 volatile atomic_uchar sendIdx = 0;  // CPU writes here
-volatile atomic_uchar writeIdx  = 1;  // DMA/SPI reads her
+volatile atomic_uchar writeIdx  = 1;  // DMA/SPI reads here
+
+volatile atomic_uchar rxIdx = 0;
+volatile atomic_uchar txBusy = 0;
+static volatile uint8_t rxReadyMask = 0U;
+static volatile bool rxDmaActive = false;
+static volatile uint32_t uartRxErrorCount = 0U;
+static volatile uint32_t uartTxErrorCount = 0U;
+static reco_message_t uartTxBuffer;
+static fc_message_t fcMessageWork;
+static fc_message_t latestFcMessage;
 
 // If any of these variables is 1, it means that the EKF should incorporate
 // the sensor measurement into the filter
@@ -251,6 +261,9 @@ perf_t* perf_data = &perf;
 void gather_mag_data(void);
 void gather_baro_data(void);
 void gather_adc_data(void);
+static HAL_StatusTypeDef uart_start_rx_dma(uint8_t buffer_idx);
+static bool uart_take_rx_message(fc_message_t *message);
+static void process_fc_message(fc_message_t *message);
 void reset_filter(arm_matrix_instance_f32* xFilter,
 		  	  	  arm_matrix_instance_f32* PFilter,
 				  arm_matrix_instance_f32* QFilter,
@@ -278,6 +291,122 @@ inline uint32_t get_precise_time(void);
 void delay(uint32_t wait);
 
 /* USER CODE END 0 */
+
+static HAL_StatusTypeDef uart_start_rx_dma(uint8_t buffer_idx)
+{
+  if (buffer_idx >= 2U) {
+    return HAL_ERROR;
+  }
+
+  atomic_store(&rxIdx, buffer_idx);
+  HAL_StatusTypeDef result = HAL_UART_Receive_DMA(
+      &huart5, (uint8_t *)&fcData[buffer_idx], (uint16_t)sizeof(fcData[buffer_idx]));
+  rxDmaActive = (result == HAL_OK);
+  if (result != HAL_OK) {
+    uartRxErrorCount++;
+  }
+  return result;
+}
+
+/* Copy a completed slot before releasing it for reuse by RX DMA. */
+static bool uart_take_rx_message(fc_message_t *message)
+{
+  bool message_ready = false;
+
+  __disable_irq();
+  uint8_t ready_mask = rxReadyMask;
+  if (ready_mask != 0U) {
+    uint8_t buffer_idx = (ready_mask & 0x01U) ? 0U : 1U;
+    memcpy(message, &fcData[buffer_idx], sizeof(*message));
+    rxReadyMask = (uint8_t)(ready_mask & (uint8_t)~(1U << buffer_idx));
+    message_ready = true;
+
+    if (!rxDmaActive) {
+      (void)uart_start_rx_dma(buffer_idx);
+    }
+  } else if (!rxDmaActive) {
+    (void)uart_start_rx_dma(0U);
+  }
+  __enable_irq();
+
+  return message_ready;
+}
+
+/* Apply FC commands in the main loop, outside the UART interrupt callback. */
+static void process_fc_message(fc_message_t *message)
+{
+  if (message->opcode == LAUNCH) {
+    launchCmdTime = get_system_time();
+    launchPending = true;
+    doubleBuffReco[sendIdx].received = 1U;
+    doubleBuffReco[writeIdx].received = 1U;
+  }
+
+  if (message->opcode == DATA) {
+    latestFcMessage = *message;
+    if (!atomic_load(&gpsEventCount)) {
+      atomic_fetch_add(&gpsEventCount, 1U);
+    }
+  }
+
+  if (message->opcode == RESET_STM) {
+    NVIC_SystemReset();
+  }
+
+  if (message->opcode == PROCESS) {
+    process_noise_t *newProcessNoise = (process_noise_t *)message;
+    set_nu_gv0(newProcessNoise->nu_gv_mat);
+    set_nu_gu0(newProcessNoise->nu_gu_mat);
+    set_nu_av0(newProcessNoise->nu_av_mat);
+    set_nu_au0(newProcessNoise->nu_au_mat);
+    compute_Q0(dt);
+    resetFilterFlag = true;
+  }
+
+  if (message->opcode == MEASUREMENT) {
+    measurement_noise_t *newMeasurementNoise = (measurement_noise_t *)message;
+    set_R0(newMeasurementNoise->gpsNoiseMatrix);
+    set_Rb0(newMeasurementNoise->barometer_noise);
+    resetFilterFlag = true;
+  }
+
+  if (message->opcode == STATE_VECTOR) {
+    state_vector_message_t *newStateVector = (state_vector_message_t *)message;
+    set_x0((float32_t *)&newStateVector->state_vector);
+    resetFilterFlag = true;
+  }
+
+  if (message->opcode == COVARIANCE) {
+    initial_covariance_t *newCovarianceVector = (initial_covariance_t *)message;
+    set_uncertanties(newCovarianceVector->att_unc0,
+                     newCovarianceVector->pos_unc0,
+                     newCovarianceVector->vel_unc0,
+                     newCovarianceVector->gbias_unc0,
+                     newCovarianceVector->abias_unc0,
+                     newCovarianceVector->gsf_unc0,
+                     newCovarianceVector->asf_unc0);
+    compute_P0();
+    resetFilterFlag = true;
+  }
+
+  if (message->opcode == TIMER) {
+    timer_values_t *newTimerValues = (timer_values_t *)message;
+    ekf_enabled = !newTimerValues->drougeTimerEnable;
+    drouge_timer_set = (uint32_t)newTimerValues->drougeTimer;
+    resetFilterFlag = true;
+  }
+
+  if (message->opcode == ALTIMETER) {
+    altimeter_offsets_t *newAltimetersOffset = (altimeter_offsets_t *)message;
+    ekfLockoutTimer = newAltimetersOffset->ekf_lockout;
+    setHeightOffsetAltimeter(newAltimetersOffset->hOffsetAlt);
+    setHeightOffsetFilter(newAltimetersOffset->hOffsetFilter);
+    set_initial_gains(newAltimetersOffset->ground_baro_fmf_parameter,
+                      newAltimetersOffset->flight_baro_fmf_parameter,
+                      newAltimetersOffset->ground_gps_fmf_parameter);
+    resetFilterFlag = true;
+  }
+}
 
 /**
   * @brief  The application entry point.
@@ -403,8 +532,8 @@ int main(void)
 
    // Attempt to get a GPS fix. Should attempt to get a fix for once a second 100 times
    bool gotFix = false;
-   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
-   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
+   doubleBuffReco[writeIdx].isns_maga_filt = (float32_t) NO_GPS_FIX;
+   doubleBuffReco[sendIdx].isns_maga_filt = (float32_t) NO_GPS_FIX;
 
    for (int i = 0; i < 1; i++) {
 
@@ -417,8 +546,8 @@ int main(void)
    }
 
    if (gotFix) {
-	   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
-	   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
+	   doubleBuffReco[writeIdx].isns_maga_filt = (float32_t) GPS_FIX_ENABLED;
+	   doubleBuffReco[sendIdx].isns_maga_filt = (float32_t) GPS_FIX_ENABLED;
    }
 
    // Seed the dT and TEMP values such that we can start
@@ -546,9 +675,12 @@ int main(void)
    	HAL_ADC_Start_DMA(&hadc1, (uint32_t*) ADC_DATA, ADC_NUM_CONVERSIONS);
    	HAL_TIM_Base_Start(&htim8);
 
-   	// Start up the DMA transcation which communicates with FC
-        HAL_UART_Transmit_DMA(&huart5, (uint8_t*) &doubleBuffReco[sendIdx], MESSAGE_SIZE);
-        HAL_UART_Receive_DMA(&huart5, (uint8_t*) &fcData[sendIdx], MESSAGE_SIZE);
+    // Start receiving FC messages
+	if (uart_start_rx_dma(0U) != HAL_OK) {
+	  Error_Handler();
+	}
+
+    // Some timers and some altitude tracking
     uint32_t lastTime = 0;
     float32_t lastAltitude = 0.0f;
     uint32_t gpsTime = get_system_time();
@@ -570,6 +702,15 @@ int main(void)
 	  	times[0] = iterationStartTime;
 	  	cycles[0] = DWT->CYCCNT;
 	  	#endif
+
+	      // Handle completed FC packets in the main context. Bound the work per
+	      // loop so an incoming stream cannot starve sensor/EKF processing.
+	      for (uint8_t rx_count = 0U; rx_count < 2U; rx_count++) {
+	        if (!uart_take_rx_message(&fcMessageWork)) {
+	          break;
+	        }
+	        process_fc_message(&fcMessageWork);
+	      }
 
 	      // Launch Pending is set by receiving a RECO Launch Command
 	      if (launchPending) {
@@ -608,12 +749,12 @@ int main(void)
 	    	  PERF_START(3);
 	    	  if (extract_gps_data(gpsHandler) == GPS_DATA_VALID) {
 		    	  gpsTime = get_system_time();
-				   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
-				   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) GPS_FIX_ENABLED;
+				   doubleBuffReco[writeIdx].isns_maga_filt = (float32_t) GPS_FIX_ENABLED;
+				   doubleBuffReco[sendIdx].isns_maga_filt = (float32_t) GPS_FIX_ENABLED;
 		    	  gpsValid = true;
 	    	  } else {
-	    		   doubleBuffReco[writeIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
-	    		   doubleBuffReco[sendIdx].v_rail_3v3 = (float32_t) NO_GPS_FIX;
+	    		   doubleBuffReco[writeIdx].isns_maga_filt = (float32_t) NO_GPS_FIX;
+	    		   doubleBuffReco[sendIdx].isns_maga_filt = (float32_t) NO_GPS_FIX;
 
 	    	  }
 	    	  PERF_END(PERF_GATHER_GPS, 3);
@@ -724,7 +865,7 @@ int main(void)
 	      	// biases in GPS and barometer
 
 	      	if (update_gps_fmf) {
-	              doubleBuffReco[writeIdx].fading_memory_gps  = fmf_first_order(&groundGPS, fcData[writeIdx].gpsLLA[2]);
+	              doubleBuffReco[writeIdx].fading_memory_gps  = fmf_first_order(&groundGPS, gpsHandler->altitude);
 	      	}
 
 	      	if (update_baro_fmf) {
@@ -768,13 +909,23 @@ int main(void)
 		  }
 
 	      // Switch the sending and writing buffer for RECO-FC commnication.
-	      __disable_irq();
-	      atomic_fetch_xor(&writeIdx, 1);
-	      atomic_fetch_xor(&sendIdx, 1);
-	      HAL_UART_Transmit_DMA(&huart5, (uint8_t*) &doubleBuffReco[sendIdx], MESSAGE_SIZE);
-	      HAL_UART_Receive_DMA(&huart5, (uint8_t*) &fcData[sendIdx], MESSAGE_SIZE);
-	      __enable_irq();
+		  __disable_irq();
+		  atomic_fetch_xor(&writeIdx, 1);
+		  atomic_fetch_xor(&sendIdx, 1);
+		  __enable_irq();
 
+		  // TX is handled independently
+		  if (atomic_load(&txBusy) == 0U) {
+		      atomic_store(&txBusy, 1U);
+		      memcpy(&uartTxBuffer, &doubleBuffReco[sendIdx], sizeof(uartTxBuffer));
+		      if (HAL_UART_Transmit_DMA(
+		              &huart5,
+		              (uint8_t *)&uartTxBuffer,
+		              (uint16_t)sizeof(uartTxBuffer)) != HAL_OK) {
+		          atomic_store(&txBusy, 0U);
+		          uartTxErrorCount++;
+		      }
+		  }
 	      // Iteration Number Increment
 	  	  numIterations++;
 
@@ -1637,7 +1788,7 @@ static void MX_UART5_Init(void)
 
   /* USER CODE END UART5_Init 1 */
   huart5.Instance = UART5;
-  huart5.Init.BaudRate = 115200;
+  huart5.Init.BaudRate = 460800;
   huart5.Init.WordLength = UART_WORDLENGTH_8B;
   huart5.Init.StopBits = UART_STOPBITS_1;
   huart5.Init.Parity = UART_PARITY_NONE;
@@ -1893,10 +2044,7 @@ void gather_adc_data(void) {
 	// idx = 7: Channel 15: VREF_CH1_DR1: VREF-FB1-A
 
 	// doubleBuffReco[writeIdx].v_rail_3v3 = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[0] * 3.0f / 2.0f;
-	doubleBuffReco[writeIdx].isns_stm32_filt = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[1] / 10.0;
-	doubleBuffReco[writeIdx].isns_imua_filt = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[2] / 2200.0f;
 	doubleBuffReco[writeIdx].isns_baroa_filt   = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[3] / 1000;
-	doubleBuffReco[writeIdx].isns_maga_filt = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[4] / 7500;
 	doubleBuffReco[writeIdx].v_rail_5v   = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[5] * 2;
 	doubleBuffReco[writeIdx].v_rail_12v = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[6] * 5;
 
@@ -1966,105 +2114,28 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 }
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
-	if (huart->Instance == UART5) {
-
-		if (fcData[sendIdx].opcode == LAUNCH) {
-		  // Once we receive a launch command from FC, do the following:
-		  //    1. Set the current time since power on of RECO for the launchCmdTime
-		  //    2. Set the launch pending flag to be true
-		  //    3. Set the received bit in both messages to RECO to be true
-
-		  launchCmdTime = get_system_time();   // Record when opcode arrived
-		  launchPending = true;            // Arm delayed launch. Next iteration of the main loop will run launch_procedure()
-
-		  // Set both buffers to have their received bit to 1
-			doubleBuffReco[sendIdx].received = 1;
-			doubleBuffReco[writeIdx].received = 1;
-		}
-
-    // If we get GPS data and we don't have a fresh set of data,
-    // increment the counter indicating fresh set of GPS data
-		if (fcData[sendIdx].opcode == DATA && !atomic_load(&gpsEventCount)) {
-			atomic_fetch_add(&gpsEventCount, 1);
-		}
-
-		// If we get a message from FC then we reset RECO
-		// by powering off and turning it back on
-		if (fcData[sendIdx].opcode == RESET_STM) {
-			NVIC_SystemReset();
-		}
-
-		if (fcData[sendIdx].opcode == PROCESS) {
-			process_noise_t* newProcessNoise = (process_noise_t*) &fcData[sendIdx];
-
-      // Set the initial values for all sub-matrices
-			set_nu_gv0(newProcessNoise->nu_gv_mat);
-			set_nu_gu0(newProcessNoise->nu_gu_mat);
-			set_nu_av0(newProcessNoise->nu_av_mat);
-			set_nu_au0(newProcessNoise->nu_au_mat);
-
-      // Compute the new initial Q from the sub-matrices set in the above functions
-			compute_Q0(dt);
-
-      // Reset the filter to get the new Q matrix
-			resetFilterFlag = true;
-		}
-
-		if (fcData[sendIdx].opcode == MEASUREMENT) {
-			measurement_noise_t* newMeasurementNoise = (measurement_noise_t*) &fcData[sendIdx];
-			set_R0(newMeasurementNoise->gpsNoiseMatrix); // Set GPS Noise Matrix
-			set_Rb0(newMeasurementNoise->barometer_noise); // Set Barometer Noise
-			resetFilterFlag = true; // Tell RECO to restart the filter on next iteration and to grab new initial values
-		}
-
-		if (fcData[sendIdx].opcode == STATE_VECTOR) {
-			state_vector_message_t* newStateVector = (state_vector_message_t*) &fcData[sendIdx];
-			set_x0((float32_t*) &newStateVector->state_vector); // Set the inital state vector
-			resetFilterFlag = true;
-		}
-
-		if (fcData[sendIdx].opcode == COVARIANCE) {
-			initial_covariance_t* newCovarianceVector = (initial_covariance_t*) &fcData[sendIdx];
-			set_uncertanties(newCovarianceVector->att_unc0,
-							 newCovarianceVector->pos_unc0,
-							 newCovarianceVector->vel_unc0,
-							 newCovarianceVector->gbias_unc0,
-							 newCovarianceVector->abias_unc0,
-							 newCovarianceVector->gsf_unc0,
-							 newCovarianceVector->asf_unc0); // Set the initial uncertanties
-			compute_P0(); // Compute the new covariance matrix with the new uncertanties
-			resetFilterFlag = true;
-		}
-
-		//
-		if (fcData[sendIdx].opcode == TIMER) {
-			timer_values_t* newTimerValues = (timer_values_t*) &fcData[sendIdx];
-			ekf_enabled = !newTimerValues->drougeTimerEnable;
-			drouge_timer_set = (uint32_t) newTimerValues->drougeTimer;
-			resetFilterFlag = true;
-		}
-
-
-		if (fcData[sendIdx].opcode == ALTIMETER) {
-			altimeter_offsets_t* newAltimetersOffset = (altimeter_offsets_t*) &fcData[sendIdx];
-			ekfLockoutTimer = newAltimetersOffset->ekf_lockout; //
-			setHeightOffsetAltimeter(newAltimetersOffset->hOffsetAlt);
-			setHeightOffsetFilter(newAltimetersOffset->hOffsetFilter);
-			set_initial_gains(newAltimetersOffset->ground_baro_fmf_parameter,
-							  newAltimetersOffset->flight_baro_fmf_parameter,
-							  newAltimetersOffset->ground_gps_fmf_parameter);
-			resetFilterFlag = true;
-		}
-
-    // Re-arm the DMA transaction such that RECO-FC comms
-		HAL_UART_Transmit_DMA(&huart5, (uint8_t*) &doubleBuffReco[sendIdx], MESSAGE_SIZE);
-	}
+  if (huart == &huart5) {
+    /* Main loop owns TX scheduling; completion releases the snapshot buffer. */
+    atomic_store(&txBusy, 0U);
+  }
 }
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
-	if (huart->Instance == UART5) {
-		HAL_UART_Receive_DMA(&huart5, (uint8_t*) &fcData[sendIdx], MESSAGE_SIZE);
-	}
+  if (huart != &huart5) {
+    return;
+  }
+
+  uint8_t completed_idx = atomic_load(&rxIdx);
+  rxDmaActive = false;
+  rxReadyMask |= (uint8_t)(1U << completed_idx);
+
+  /* Keep the completed slot intact and receive into the other free slot. */
+  uint8_t next_idx = (uint8_t)(completed_idx ^ 1U);
+  if ((rxReadyMask & (uint8_t)(1U << next_idx)) == 0U) {
+    (void)uart_start_rx_dma(next_idx);
+  } else {
+    uartRxErrorCount++; /* Both slots are waiting for main-loop processing. */
+  }
 }
 
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
