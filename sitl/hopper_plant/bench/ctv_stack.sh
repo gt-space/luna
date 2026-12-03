@@ -39,15 +39,28 @@ BOOT_ID="$(cat /proc/sys/kernel/random/boot_id)" || exit 2
 
 die() { echo "ctv_stack: $*" >&2; exit 2; }
 
-current_run() {
+recorded_run() {
   local active
-  if [ ! -e "$STACK_DIR/current" ]; then
-    printf '%s\n' "$STACK_DIR"
-    return
-  fi
-  read -r active < "$STACK_DIR/current" || return 1
+  read -r active < "$STACK_DIR/$1" || return 1
   [[ "$active" =~ ^run\.[a-zA-Z0-9]+$ && -d "$STACK_DIR/$active" && ! -L "$STACK_DIR/$active" ]] || return 1
   printf '%s/%s\n' "$STACK_DIR" "$active"
+}
+
+current_run() {
+  if [ ! -e "$STACK_DIR/current" ]; then
+    printf '%s\n' "$STACK_DIR"
+  else
+    recorded_run current
+  fi
+}
+
+record_run() {
+  local slot="$1" run="$2" marker
+  marker="$(mktemp "$STACK_DIR/.$slot.XXXXXXXX")" || return 1
+  if ! printf '%s\n' "${run##*/}" > "$marker" || ! mv -T -- "$marker" "$STACK_DIR/$slot"; then
+    rm -f -- "$marker"
+    return 1
+  fi
 }
 
 use_run() {
@@ -90,14 +103,20 @@ tracked_pid() {
   printf '%s\n' "$pid"
 }
 
-# Starts a command in the background with its own session, remembering its pid
+# Record the child while it still holds the stack lock, then detach in place.
+# A later stop can find it even if the launcher exits as it is being spawned.
 launch() {
-  local name="$1" log="$2"; shift 2
-  local pid started
-  setsid nohup "$@" > "$log" 2>&1 < /dev/null {stack_lock}<&- &
-  pid=$!
-  started="$(process_start "$pid")" || return 1
-  printf '%s %s %s\n' "$pid" "$BOOT_ID" "$started" > "$PIDS/$name"
+  local name="$1" log="$2" pid started; shift 2
+  if ! read -r < <(
+    pid="$BASHPID"
+    started="$(process_start "$pid")" || exit 1
+    printf '%s %s %s\n' "$pid" "$BOOT_ID" "$started" > "$PIDS/$name" || exit 1
+    printf '\n' || exit 1
+    exec setsid nohup "$@" > "$log" 2>&1 < /dev/null {stack_lock}<&-
+  ); then
+    stop_starting_run >/dev/null
+    die "cannot record $name process"
+  fi
 }
 
 stop_stack() {
@@ -116,6 +135,15 @@ stop_stack() {
   done
   echo "stopped ($stopped tracked processes)"
 }
+
+stop_starting_run() (
+  [ -e "$STACK_DIR/starting" ] || return 0
+  local run
+  run="$(recorded_run starting)" || die "invalid starting run in $STACK_DIR"
+  use_run "$run"
+  stop_stack
+  rm -f -- "$STACK_DIR/starting" || die "cannot clear starting run"
+)
 
 servo_ready() {
   grep -Fq 'Connected to servo successfully.' "$D/fc.log" 2>/dev/null || return 1
@@ -186,6 +214,7 @@ start_stack() {
   lock_stack
   local previous run
   previous="$(current_run)" || die "invalid active run in $STACK_DIR"
+  stop_starting_run >/dev/null || return 1
   run="$(mktemp -d "$STACK_DIR/run.XXXXXXXX")" || die "cannot create a run directory"
   mkdir -p "$run/home" "$run/logs" "$run/ec" "$run/pids" || die "cannot prepare $run"
   export HOPPER_PLANT_CODE="$plant"
@@ -219,6 +248,7 @@ start_stack() {
   stop_stack >/dev/null
   use_run "$run"
   cd "$D" || exit 2
+  record_run starting "$run" || die "cannot record starting run"
 
   HOME="$D/home" launch servo "$D/servo.log" "$T/servo" serve --volatile --quiet --loopback
   launch ec "$D/ec.log" ./ec/sil_ec -p 8378 --applied-udp 127.0.0.1:5601 --speed 100
@@ -245,22 +275,18 @@ start_stack() {
   for i in $(seq 1 40); do
     sleep 0.5
     for n in servo ec bridge fc; do
-      tracked_pid "$n" >/dev/null || { echo "ctv_stack: $n exited at start-up; its log:" >&2; tail -n 15 "$D/$n.log" >&2; stop_stack >/dev/null; exit 1; }
+      tracked_pid "$n" >/dev/null || { echo "ctv_stack: $n exited at start-up; its log:" >&2; tail -n 15 "$D/$n.log" >&2; stop_starting_run >/dev/null; exit 1; }
     done
     if summary="$(status_stack)"; then
-      local marker
-      marker="$(mktemp "$STACK_DIR/.current.XXXXXXXX")" || { stop_stack; die "cannot record active run"; }
-      if ! printf '%s\n' "${run##*/}" > "$marker" || ! mv -T -- "$marker" "$STACK_DIR/current"; then
-        stop_stack
-        die "cannot record active run"
-      fi
+      record_run current "$run" || { stop_starting_run; die "cannot record active run"; }
+      rm -f -- "$STACK_DIR/starting" || die "cannot clear starting run"
       printf '%s\n' "$summary"
       echo "the navigation filter needs a few seconds to level before the page shows READY"
       return 0
     fi
   done
   echo "ctv_stack: startup timed out waiting for flight computer telemetry" >&2
-  stop_stack >/dev/null
+  stop_starting_run >/dev/null
   return 1
 }
 
@@ -273,7 +299,7 @@ fi
 
 case "$action" in
   start)   start_stack ;;
-  stop)    stop_stack ;;
+  stop)    stop_starting_run && stop_stack ;;
   restart) start_stack ;;
   status)  status_stack ;;
   logs)
