@@ -9,7 +9,7 @@
           type = "ethernet";
           autoconnect = true;
         };
-        match.interface-name = "enx*";
+        match.interface-name = "enp*";
         ipv4 = {
           method = "manual";
           address1 = "192.168.1.10/24";
