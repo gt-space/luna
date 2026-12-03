@@ -11,8 +11,12 @@ use rkyv;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    bms::Bms, fc_sensors::FcSensors, lidar::is_lidar_measurement, rbf::RbfState, sam, AbortStage,
-    CompositeValveState, GpsState, Measurement, RecoState, Statistics,
+    bms::Bms,
+    ctv::{CtvCheck, CtvMode, CtvNav, CtvSample, CtvStatus},
+    fc_sensors::FcSensors,
+    lidar::is_lidar_measurement,
+    rbf::RbfState,
+    sam, AbortStage, CompositeValveState, GpsState, Measurement, RecoState, Statistics,
 };
 
 /// Errors returned while building or validating a `VehicleState` TEL schema.
@@ -264,6 +268,79 @@ pub struct VehicleState {
     /// Defines the current abort stage that we are in
     #[exclude]
     pub abort_stage: AbortStage,
+
+    /// What the CTV flight logic is doing, for the operations page. Not part
+    /// of the compressed radio telemetry.
+    #[exclude]
+    pub ctv: super::ctv::CtvStatus,
+}
+
+// Postcard is positional. Keep these field orders fixed for older telemetry
+// and logs, including records written before CTV status was added.
+#[derive(Deserialize)]
+struct VehicleStateBeforeCtv {
+    valve_states: HashMap<String, CompositeValveState>,
+    bms: Bms,
+    fc_sensors: FcSensors,
+    gps: Option<GpsState>,
+    gps_valid: bool,
+    reco: RecoTriState,
+    reco_valid: bool,
+    rbf: RbfState,
+    sensor_readings: HashMap<String, Measurement>,
+    rolling: HashMap<String, Statistics>,
+    abort_stage: AbortStage,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct CtvStatusBeforeGains {
+    mode: CtvMode,
+    mission_time_s: f64,
+    schedule_time_s: f64,
+    schedule_end_s: f64,
+    altitude_m: f64,
+    tilt_deg: f64,
+    speed_mps: f64,
+    ec_connected: bool,
+    ec_state: String,
+    ec_safing_reason: String,
+    fault: String,
+    last_event: String,
+    gains: String,
+    missed_ticks: u64,
+    preflight: Vec<CtvCheck>,
+    can_start: bool,
+    nav: CtvNav,
+    tvc_limit_deg: f32,
+    samples: Vec<CtvSample>,
+}
+
+impl From<CtvStatusBeforeGains> for CtvStatus {
+    fn from(old: CtvStatusBeforeGains) -> Self {
+        Self {
+            mode: old.mode,
+            mission_time_s: old.mission_time_s,
+            schedule_time_s: old.schedule_time_s,
+            schedule_end_s: old.schedule_end_s,
+            altitude_m: old.altitude_m,
+            tilt_deg: old.tilt_deg,
+            speed_mps: old.speed_mps,
+            ec_connected: old.ec_connected,
+            ec_state: old.ec_state,
+            ec_safing_reason: old.ec_safing_reason,
+            fault: old.fault,
+            last_event: old.last_event,
+            gains: old.gains,
+            missed_ticks: old.missed_ticks,
+            preflight: old.preflight,
+            can_start: old.can_start,
+            nav: old.nav,
+            tvc_limit_deg: old.tvc_limit_deg,
+            samples: old.samples,
+            ..Self::default()
+        }
+    }
 }
 
 /// Implements all fields as default except for the AbortStage field whose name
@@ -282,6 +359,7 @@ impl Default for VehicleState {
             sensor_readings: HashMap::default(),
             rolling: HashMap::default(),
             abort_stage: AbortStage::default(),
+            ctv: super::ctv::CtvStatus::default(),
         }
     }
 }
@@ -361,6 +439,40 @@ impl VehicleState {
         VehicleState::default()
     }
 
+    /// Reads one complete Postcard vehicle state. Older layouts may omit CTV
+    /// status altogether or contain CTV status from before gain selection.
+    pub fn from_postcard(bytes: &[u8]) -> Result<Self, postcard::Error> {
+        if let Ok((state, [])) = postcard::take_from_bytes(bytes) {
+            return Ok(state);
+        }
+
+        let (old, tail) = postcard::take_from_bytes::<VehicleStateBeforeCtv>(bytes)?;
+        let ctv = if tail.is_empty() {
+            CtvStatus::default()
+        } else {
+            let (status, remainder) = postcard::take_from_bytes::<CtvStatusBeforeGains>(tail)?;
+            if !remainder.is_empty() {
+                return Err(postcard::Error::DeserializeBadEncoding);
+            }
+            status.into()
+        };
+
+        Ok(Self {
+            valve_states: old.valve_states,
+            bms: old.bms,
+            fc_sensors: old.fc_sensors,
+            gps: old.gps,
+            gps_valid: old.gps_valid,
+            reco: old.reco,
+            reco_valid: old.reco_valid,
+            rbf: old.rbf,
+            sensor_readings: old.sensor_readings,
+            rolling: old.rolling,
+            abort_stage: old.abort_stage,
+            ctv,
+        })
+    }
+
     /// Serializes this vehicle state using the compaq-derived TEL
     /// representation.
     pub fn compress_compaq(&self, buf: &mut [u8]) -> Result<usize, VehicleStateCompaqError> {
@@ -438,6 +550,84 @@ mod tests {
         super::{fc_sensors, sam::Unit, ValveState},
         *,
     };
+
+    #[test]
+    fn a_state_saved_before_the_ctv_field_still_reads() {
+        let mut state = VehicleState::new();
+
+        state.sensor_readings.insert(
+            "ctv_test".to_string(),
+            Measurement {
+                value: 3.5,
+                unit: Unit::Volts,
+                raw_count: None,
+                ..Default::default()
+            },
+        );
+        state.ctv.mode = super::super::ctv::CtvMode::Flight;
+
+        let current = postcard::to_allocvec(&state).unwrap();
+        let ctv_len = postcard::to_allocvec(&state.ctv).unwrap().len();
+
+        // Today's bytes read back whole, with the ctv status
+        assert_eq!(VehicleState::from_postcard(&current).unwrap(), state);
+
+        // A row that ends where `ctv` begins reads with the default one, and
+        // the rest of the state intact
+        let old = &current[..current.len() - ctv_len];
+        let mut expected = state.clone();
+
+        expected.ctv = Default::default();
+        assert_eq!(VehicleState::from_postcard(old).unwrap(), expected);
+        assert!(postcard::from_bytes::<VehicleState>(old).is_err());
+
+        // Bytes that stop anywhere else are still an error
+        assert!(VehicleState::from_postcard(&old[..old.len() - 1]).is_err());
+        assert!(VehicleState::from_postcard(&[]).is_err());
+    }
+
+    #[test]
+    fn ctv_telemetry_before_hop_selection_preserves_its_status() {
+        let mut state = VehicleState::new();
+        state.ctv.mode = CtvMode::Flight;
+        state.ctv.gains = "original hop".to_string();
+        state.ctv.missed_ticks = 3;
+        state.ctv.can_start = true;
+
+        let current = postcard::to_allocvec(&state).unwrap();
+        let ctv_len = postcard::to_allocvec(&state.ctv).unwrap().len();
+        let mut legacy = current[..current.len() - ctv_len].to_vec();
+        let ctv = state.ctv.clone();
+        legacy.extend(
+            postcard::to_allocvec(&CtvStatusBeforeGains {
+                mode: ctv.mode,
+                mission_time_s: ctv.mission_time_s,
+                schedule_time_s: ctv.schedule_time_s,
+                schedule_end_s: ctv.schedule_end_s,
+                altitude_m: ctv.altitude_m,
+                tilt_deg: ctv.tilt_deg,
+                speed_mps: ctv.speed_mps,
+                ec_connected: ctv.ec_connected,
+                ec_state: ctv.ec_state,
+                ec_safing_reason: ctv.ec_safing_reason,
+                fault: ctv.fault,
+                last_event: ctv.last_event,
+                gains: ctv.gains,
+                missed_ticks: ctv.missed_ticks,
+                preflight: ctv.preflight,
+                can_start: ctv.can_start,
+                nav: ctv.nav,
+                tvc_limit_deg: ctv.tvc_limit_deg,
+                samples: ctv.samples,
+            })
+            .unwrap(),
+        );
+
+        assert_eq!(VehicleState::from_postcard(&legacy).unwrap(), state);
+        let mut extra = current;
+        extra.push(0);
+        assert!(VehicleState::from_postcard(&extra).is_err());
+    }
 
     #[test]
     fn lidar_readings_round_trip_on_umbilical_and_omit_from_tel() {

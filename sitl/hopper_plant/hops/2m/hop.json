@@ -1,0 +1,14 @@
+{
+  "apex_m": 2,
+  "trajectory": {
+    "apex": 2,
+    "t_up": 4.2426406871192857,
+    "t_hover": 2,
+    "t_down": 4.2426406871192857,
+    "t_term": 2,
+    "z_td": 0.2,
+    "v_td": 0.1,
+    "burn_mass": 0
+  },
+  "note": "gains/ for this hop; scratch override of ctv_inputs (apex h, t_up = t_down = 6*sqrt(h/4)); plant unchanged (ef5c7fb plant_strut)"
+}

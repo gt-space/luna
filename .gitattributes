@@ -1,0 +1,2 @@
+# The gain manifests hash the exported CSV bytes.
+sitl/hopper_plant/hops/**/gains/*.csv text eol=lf

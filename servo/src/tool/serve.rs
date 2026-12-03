@@ -1,4 +1,4 @@
-use std::{io, path::Path};
+use std::{io, net::Ipv4Addr, path::Path};
 
 use clap::ArgMatches;
 
@@ -30,7 +30,10 @@ pub fn serve(servo_dir: &Path, args: &ArgMatches) -> anyhow::Result<()> {
     let quiet = args.get_one::<bool>("quiet").copied().unwrap_or(false);
 
     let database_path = servo_dir.join("database.sqlite");
-    let server = Server::new((!volatile).then_some(&database_path))?;
+    let mut server = Server::new((!volatile).then_some(&database_path))?;
+    if args.get_flag("loopback") {
+        server.shared.bind_ip = Ipv4Addr::LOCALHOST;
+    }
 
     server.shared.database.migrate()?;
 

@@ -3,13 +3,13 @@ use std::{
     future::Future,
     io::IoSliceMut,
     mem::{size_of, zeroed},
-    net::{IpAddr, SocketAddr as StdSocketAddr, UdpSocket as StdUdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr as StdSocketAddr, UdpSocket as StdUdpSocket},
     os::fd::AsRawFd,
 };
 
 use common::comm::{
-    AbortStageConfig, Computer, FlightControlMessage, NodeMapping, Sequence, Trigger,
-    ValveSafeState, VehicleState, VehicleStateCompaqError,
+    ctv::CtvOperatorCommand, AbortStageConfig, Computer, FlightControlMessage, NodeMapping,
+    Sequence, Trigger, ValveSafeState, VehicleState, VehicleStateCompaqError,
 };
 use jeflog::warn;
 use postcard::experimental::max_size::MaxSize;
@@ -40,6 +40,12 @@ pub struct FlightComputer {
 }
 
 impl FlightComputer {
+    /// Wraps an already-open stream, for tests of routes that talk to flight.
+    #[cfg(test)]
+    pub(crate) fn from_stream(database: Database, stream: TcpStream) -> Self {
+        FlightComputer { database, stream }
+    }
+
     /// Send a slice of bytes along the TCP connection to the flight computer.
     pub async fn send_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
         // get length of message, and send that first
@@ -181,6 +187,16 @@ impl FlightComputer {
         Ok(())
     }
 
+    /// Sends a CTV operations command (arm EC, start flight, land, ...) to the
+    /// flight computer.
+    pub async fn send_ctv_command(&mut self, command: CtvOperatorCommand) -> anyhow::Result<()> {
+        let message = FlightControlMessage::CtvCommand(command);
+        let serialized = postcard::to_allocvec(&message)?;
+
+        self.send_bytes(&serialized).await?;
+        Ok(())
+    }
+
     /// Sends all triggers stored in the database to the flight computer, active
     /// or not.
     pub async fn send_trigger(&mut self, trigger: Trigger) -> anyhow::Result<()> {
@@ -217,12 +233,13 @@ impl FlightComputer {
 /// The flight computer is expected to fetch the IP address of the
 /// ground computer by hostname resolution, outside the scope of servo.
 pub fn auto_connect(server: &Shared) -> impl Future<Output = io::Result<()>> {
+    let bind_ip = server.bind_ip;
     let database = server.database.clone();
     let flight = server.flight.clone();
     let ground = server.ground.clone();
 
     async move {
-        let listener = TcpListener::bind("0.0.0.0:5025").await?;
+        let listener = TcpListener::bind((bind_ip, 5025)).await?;
         let mut buffer = [0; Computer::POSTCARD_MAX_SIZE];
 
         loop {
@@ -319,11 +336,12 @@ pub fn auto_connect(server: &Shared) -> impl Future<Output = io::Result<()>> {
 
 /// Repeatedly receives vehicle state information from the flight computer.
 pub fn receive_vehicle_state(shared: &Shared) -> impl Future<Output = io::Result<()>> {
+    let bind_ip = shared.bind_ip;
     let telemetry = shared.telemetry.clone();
     let radio_schema = shared.radio_schema.clone();
 
     async move {
-        let socket = bind_vehicle_state_socket()?;
+        let socket = bind_vehicle_state_socket(bind_ip)?;
         let mut frame_buffer = vec![0; 20_000];
         let mut control_buffer = [0u8; 128];
 
@@ -339,7 +357,7 @@ pub fn receive_vehicle_state(shared: &Shared) -> impl Future<Output = io::Result
 
                     let new_state = match source {
                         TelemetrySource::Umbilical => {
-                            postcard::from_bytes::<VehicleState>(&frame_buffer[..datagram_size])
+                            VehicleState::from_postcard(&frame_buffer[..datagram_size])
                                 .map_err(|error| error.to_string())
                         }
                         TelemetrySource::Radio => {
@@ -386,9 +404,9 @@ pub fn receive_vehicle_state(shared: &Shared) -> impl Future<Output = io::Result
     }
 }
 
-fn bind_vehicle_state_socket() -> io::Result<StdUdpSocket> {
+fn bind_vehicle_state_socket(bind_ip: Ipv4Addr) -> io::Result<StdUdpSocket> {
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
-    socket.bind(&StdSocketAddr::from(([0, 0, 0, 0], 7201)).into())?;
+    socket.bind(&StdSocketAddr::from((bind_ip, 7201)).into())?;
     socket.set_nonblocking(false)?;
     socket.set_recv_tos_v4(true)?;
     Ok(socket.into())

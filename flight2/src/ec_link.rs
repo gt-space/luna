@@ -49,6 +49,22 @@ const QUEUE_LEN: usize = 4;
 /// at most this long, and sends are at most this late.
 const LOOP_PERIOD: Duration = Duration::from_millis(1);
 
+/// The bench profile this FC expects the EC to run, sent as the expected
+/// bundle SHA-256 in Hello and Arm. Must match `EC_BENCH_PROFILE_ID` in the
+/// EC's `ec_bench_profile.h`: the EC refuses Arm (ConfigMismatch) otherwise.
+pub(crate) const BENCH_PROFILE_ID: [u8; 32] = profile_id(b"ctv-bench-profile-v1");
+
+const fn profile_id(name: &[u8]) -> [u8; 32] {
+    assert!(name.len() <= 32, "profile ID too long");
+    let mut id = [0; 32];
+    let mut i = 0;
+    while i < name.len() {
+        id[i] = name[i];
+        i += 1;
+    }
+    id
+}
+
 /// Identity and timing for the link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LinkConfig {
@@ -220,6 +236,7 @@ struct Pending {
 pub(crate) struct FcLink {
     config: LinkConfig,
     connected: bool,
+    capabilities: u16,
     ec_boot_id: u32,
     ec_time_ref_us: u64,
     last_heard: Duration,
@@ -237,6 +254,7 @@ pub(crate) struct FcLink {
     pending: Option<Pending>,
     queue: VecDeque<Request>,
     status: Option<Status>,
+    last_status_at: Option<Duration>,
     last_hello_rejection: Option<Reason>,
     events: Vec<Event>,
 }
@@ -246,6 +264,7 @@ impl FcLink {
         Self {
             config,
             connected: false,
+            capabilities: 0,
             ec_boot_id: 0,
             ec_time_ref_us: 0,
             last_heard: Duration::ZERO,
@@ -261,6 +280,7 @@ impl FcLink {
             pending: None,
             queue: VecDeque::new(),
             status: None,
+            last_status_at: None,
             last_hello_rejection: None,
             events: Vec::new(),
         }
@@ -421,7 +441,7 @@ impl FcLink {
         let message = match pending.request {
             Request::Arm => Message::Arm(Arm {
                 run_id: self.config.run_id,
-                expected_bundle_sha256: [0; 32],
+                expected_bundle_sha256: BENCH_PROFILE_ID,
             }),
             Request::Disarm => Message::Disarm,
             Request::Terminate => Message::Terminate(Terminate {
@@ -442,7 +462,7 @@ impl FcLink {
             run_id: self.config.run_id,
             demand_period_ms: millis(self.config.demand_period),
             heartbeat_period_ms: millis(self.config.heartbeat_period),
-            expected_bundle_sha256: [0; 32],
+            expected_bundle_sha256: BENCH_PROFILE_ID,
         }
     }
 
@@ -484,6 +504,7 @@ impl FcLink {
         }
 
         self.connected = true;
+        self.capabilities = result.capabilities;
         self.ec_boot_id = header.ec_boot_id;
         self.last_hello_rejection = None;
         self.events.push(Event::Connected {
@@ -532,11 +553,14 @@ impl FcLink {
             }
         }
         self.status = Some(status);
+        self.last_status_at = self.connected.then_some(now);
     }
 
     /// Closes the session and reports anything that can no longer be sent.
     fn drop_session(&mut self, event: Event, now: Duration) {
         self.connected = false;
+        self.capabilities = 0;
+        self.last_status_at = None;
         self.next_hello = now;
         self.events.push(event);
 
@@ -567,7 +591,13 @@ fn millis(duration: Duration) -> u16 {
     u16::try_from(duration.as_millis()).unwrap_or(u16::MAX)
 }
 
-/// Converts an actuator demand into the wire demand, driving every channel.
+/// Channels the CTV drives: both TVC actuators and the main ESC. The RCS fans
+/// aren't driven (the EC doesn't offer them, and would reject any demand
+/// that enables them).
+pub(crate) const DRIVEN_CHANNELS: u16 = channel::TVC_A1 | channel::TVC_A2 | channel::MAIN_ESC;
+
+/// Converts an actuator demand into the wire demand, enabling only
+/// [`DRIVEN_CHANNELS`]. RCS duties are carried but not enabled.
 pub(crate) fn wire_demand(demand: &ActuatorDemand) -> Demand {
     Demand {
         outputs: Outputs {
@@ -575,7 +605,7 @@ pub(crate) fn wire_demand(demand: &ActuatorDemand) -> Demand {
             rcs_duty: demand.rcs_duty.map(|v| v as f32),
             main_throttle: demand.main_throttle as f32,
         },
-        enable_mask: channel::ALL,
+        enable_mask: DRIVEN_CHANNELS,
     }
 }
 
@@ -583,10 +613,38 @@ pub(crate) fn wire_demand(demand: &ActuatorDemand) -> Demand {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct LinkSnapshot {
     pub connected: bool,
+    pub capabilities: u16,
     pub status: Option<Status>,
+    pub status_at: Option<Instant>,
     /// Longest gap between demand sends since the last
     /// [`EcLinkHandle::take_max_demand_gap`]
     pub max_demand_gap: Duration,
+}
+
+impl LinkSnapshot {
+    /// Status is sent every 10 ms. Allow a few missed packets before
+    /// treating an on-pad check as unknown.
+    pub(crate) fn fresh_status(&self, now: Instant) -> Option<Status> {
+        const MAX_STATUS_AGE: Duration = Duration::from_millis(50);
+        self.status.filter(|_| {
+            self.connected
+                && self
+                    .status_at
+                    .is_some_and(|at| now.saturating_duration_since(at) <= MAX_STATUS_AGE)
+        })
+    }
+
+    pub(crate) fn flight_drivers_ready(&self, now: Instant) -> bool {
+        const CHANNELS: u32 = channel::ALL as u32;
+        const DRIVER_NOT_READY_SHIFT: u32 = 8;
+        const INTERLOCK_OPEN: u32 = 1 << 16;
+        const BLOCKING_FAULTS: u32 = CHANNELS | (CHANNELS << DRIVER_NOT_READY_SHIFT) | INTERLOCK_OPEN;
+
+        self.capabilities & DRIVEN_CHANNELS == DRIVEN_CHANNELS
+            && self
+                .fresh_status(now)
+                .is_some_and(|status| status.driver_faults & BLOCKING_FAULTS == 0)
+    }
 }
 
 /// Handle to the link thread. Dropping it stops the thread.
@@ -594,8 +652,14 @@ pub(crate) struct EcLinkHandle {
     demand: Arc<Mutex<Option<(Demand, Instant)>>>,
     requests: mpsc::SyncSender<Request>,
     snapshot: Arc<Mutex<LinkSnapshot>>,
-    stop: Arc<AtomicBool>,
+    signals: Arc<LinkSignals>,
     thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct LinkSignals {
+    terminate: AtomicBool,
+    stop: AtomicBool,
 }
 
 impl EcLinkHandle {
@@ -608,8 +672,28 @@ impl EcLinkHandle {
         Ok(())
     }
 
+    /// Replaces the demand with `outputs` on the `enable_mask` channels only;
+    /// the EC holds every other channel safe. For bench tests of one device.
+    pub(crate) fn set_demand_masked(
+        &self,
+        outputs: Outputs,
+        enable_mask: u16,
+    ) -> Result<(), Reason> {
+        let demand = Demand {
+            outputs,
+            enable_mask,
+        };
+        demand.check(channel::ALL)?;
+        *lock(&self.demand) = Some((demand, Instant::now()));
+        Ok(())
+    }
+
     /// Asks the link to run a transaction. Answers are printed as they come.
     pub(crate) fn request(&self, request: Request) -> Result<(), RequestError> {
+        if request == Request::Terminate {
+            self.signals.terminate.store(true, Ordering::Release);
+            return Ok(());
+        }
         self.requests
             .try_send(request)
             .map_err(|_| RequestError::QueueFull)
@@ -627,13 +711,6 @@ impl EcLinkHandle {
     }
 
     /// Whether a session is open, and the newest EC Status.
-    #[cfg_attr(
-        not(any(test, feature = "sim-plant")),
-        expect(
-            dead_code,
-            reason = "read once EC feedback is merged into VehicleState"
-        )
-    )]
     pub(crate) fn snapshot(&self) -> LinkSnapshot {
         *lock(&self.snapshot)
     }
@@ -641,7 +718,7 @@ impl EcLinkHandle {
 
 impl Drop for EcLinkHandle {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.signals.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -669,13 +746,13 @@ pub(crate) fn spawn(
 
     let demand = Arc::new(Mutex::new(None));
     let snapshot = Arc::new(Mutex::new(LinkSnapshot::default()));
-    let stop = Arc::new(AtomicBool::new(false));
+    let signals = Arc::new(LinkSignals::default());
     let (requests, request_receiver) = mpsc::sync_channel(QUEUE_LEN);
 
     let thread = {
         let demand = Arc::clone(&demand);
         let snapshot = Arc::clone(&snapshot);
-        let stop = Arc::clone(&stop);
+        let signals = Arc::clone(&signals);
         thread::Builder::new()
             .name("ec-link".into())
             .spawn(move || {
@@ -686,7 +763,7 @@ pub(crate) fn spawn(
                     &demand,
                     &request_receiver,
                     &snapshot,
-                    &stop,
+                    &signals,
                 )
             })?
     };
@@ -695,7 +772,7 @@ pub(crate) fn spawn(
         demand,
         requests,
         snapshot,
-        stop,
+        signals,
         thread: Some(thread),
     })
 }
@@ -707,13 +784,13 @@ fn run(
     demand: &Mutex<Option<(Demand, Instant)>>,
     requests: &mpsc::Receiver<Request>,
     snapshot: &Mutex<LinkSnapshot>,
-    stop: &AtomicBool,
+    signals: &LinkSignals,
 ) {
     let start = Instant::now();
     let mut link = FcLink::new(config);
     let mut buf = [0u8; MAX_DATAGRAM_LEN + 1];
 
-    while !stop.load(Ordering::Relaxed) {
+    while !signals.stop.load(Ordering::Relaxed) {
         // Everything that has arrived; the sleep at the end paces the loop.
         loop {
             match socket.recv_from(&mut buf) {
@@ -741,10 +818,15 @@ fn run(
             let _ = link.set_demand(new_demand, set_at.saturating_duration_since(start));
         }
 
-        while let Ok(request) = requests.try_recv() {
+        for _ in 0..QUEUE_LEN {
+            let Ok(request) = requests.try_recv() else { break };
             if let Err(e) = link.request(request) {
                 println!("EC link: {request:?} not sent: {e}");
             }
+        }
+
+        if signals.terminate.swap(false, Ordering::Acquire) {
+            let _ = link.request(Request::Terminate);
         }
 
         for datagram in link.poll(start.elapsed()) {
@@ -761,7 +843,9 @@ fn run(
         let max_demand_gap = shared.max_demand_gap.max(link.take_max_demand_gap());
         *shared = LinkSnapshot {
             connected: link.connected(),
+            capabilities: link.capabilities,
             status: link.status().copied(),
+            status_at: link.last_status_at.map(|at| start + at),
             max_demand_gap,
         };
         drop(shared);
@@ -787,6 +871,58 @@ mod tests {
 
     fn link() -> FcLink {
         FcLink::new(LinkConfig::new(SESSION, 0xF00D, 7))
+    }
+
+    #[test]
+    fn wire_demands_never_enable_the_rcs_fans() {
+        let demand = ActuatorDemand {
+            tvc_extension_mm: [12.0, 14.0],
+            rcs_duty: [0.5, 0.0, 0.5, 0.0],
+            main_throttle: 0.4,
+        };
+        let wire = wire_demand(&demand);
+        assert_eq!(
+            wire.enable_mask,
+            channel::TVC_A1 | channel::TVC_A2 | channel::MAIN_ESC
+        );
+        for fan in channel::RCS {
+            assert_eq!(wire.enable_mask & fan, 0);
+        }
+        // An EC that offers only TVC + ESC (this branch's EC) accepts it.
+        assert_eq!(wire.check(DRIVEN_CHANNELS), Ok(()));
+        assert_eq!(wire.outputs.tvc_extension_mm, [12.0, 14.0]);
+        assert_eq!(wire.outputs.main_throttle, 0.4);
+    }
+
+    #[test]
+    fn flight_requires_fresh_status_and_all_driven_channels() {
+        let now = Instant::now();
+        let mut snapshot = LinkSnapshot {
+            connected: true,
+            capabilities: DRIVEN_CHANNELS,
+            status: Some(Status::default()),
+            ..LinkSnapshot::default()
+        };
+        assert!(!snapshot.flight_drivers_ready(now));
+        snapshot.status_at = Some(now);
+        assert!(snapshot.flight_drivers_ready(now));
+        assert!(!snapshot.flight_drivers_ready(now + ms(51)));
+
+        snapshot.capabilities &= !channel::MAIN_ESC;
+        assert!(!snapshot.flight_drivers_ready(now));
+        snapshot.capabilities = DRIVEN_CHANNELS;
+
+        for driver_faults in [u32::from(channel::TVC_A1), u32::from(channel::TVC_A2) << 8, 1 << 16] {
+            snapshot.status = Some(Status {
+                driver_faults,
+                ..Status::default()
+            });
+            assert!(!snapshot.flight_drivers_ready(now));
+        }
+
+        snapshot.status = Some(Status::default());
+        snapshot.connected = false;
+        assert!(!snapshot.flight_drivers_ready(now));
     }
 
     fn decode_all(datagrams: &[Vec<u8>]) -> Vec<Packet> {
@@ -869,6 +1005,7 @@ mod tests {
             ms(1),
         );
         link.take_events();
+        assert_eq!(link.capabilities, channel::ALL);
         link
     }
 
@@ -1141,6 +1278,24 @@ mod tests {
             link.request(Request::Disarm).unwrap();
         }
         assert_eq!(link.request(Request::Disarm), Err(RequestError::QueueFull));
+    }
+
+    #[test]
+    fn terminate_has_a_slot_when_the_worker_queue_is_full() {
+        let (requests, _receiver) = mpsc::sync_channel(QUEUE_LEN);
+        let handle = EcLinkHandle {
+            demand: Arc::new(Mutex::new(None)),
+            requests,
+            snapshot: Arc::new(Mutex::new(LinkSnapshot::default())),
+            signals: Arc::new(LinkSignals::default()),
+            thread: None,
+        };
+        for _ in 0..QUEUE_LEN {
+            handle.request(Request::Disarm).unwrap();
+        }
+        assert_eq!(handle.request(Request::Disarm), Err(RequestError::QueueFull));
+        handle.request(Request::Terminate).unwrap();
+        assert!(handle.signals.terminate.swap(false, Ordering::Acquire));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 # into one folder (and a .tar.gz of it):
 #
 #   ctv-flight-computer   the binary
-#   gains/                the LQR tables (hopper fsw_bridge/export_plant_gains)
+#   gains/                the LQR tables (default: this repo's hops/4m/gains)
 #   plant.json            what plant is linked in (vehicle, commit, target)
 #   bench.json            caps, thrusts, ESC map, PA-12 geometry (edit at the bench)
 #   bench.env             EC address
@@ -12,14 +12,16 @@
 #   BENCH_CHECKLIST.md    the bench procedure
 #   MANIFEST.txt          commits, build target, sha256 of every file
 #
-# usage: package_bench.sh --plant <build_plant_c folder> --gains <gains folder>
+# usage: package_bench.sh [--plant <plant folder>] [--gains <gains folder>]
 #                         [--target aarch64|x86_64] [--out <folder>]
+# The plant defaults to this repo's sitl/hopper_plant/plants/plant and the gains
+# to sitl/hopper_plant/hops/4m/gains (hops/1m/gains and hops/2m/gains fly the others).
 # Run from WSL / Linux. aarch64 needs gcc-aarch64-linux-gnu and the
 # aarch64-unknown-linux-gnu Rust target.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 luna="$(cd "$here/../../.." && pwd)"
-plant="" gains="" target="aarch64" out=""
+plant="$here/../plants/plant" gains="$here/../hops/4m/gains" target="aarch64" out=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --plant) plant="$2"; shift 2 ;;
@@ -40,8 +42,13 @@ case "$target" in
     x86_64)  triple=x86_64-unknown-linux-gnu; want=x86_64 ;;
     *) echo "--target must be aarch64 or x86_64" >&2; exit 2 ;;
 esac
-grep -q "\"target\": \"$want\"" "$plant/plant.json" || {
-    echo "plant.json was generated for another target; run build_plant_c('Target', '$want') first" >&2; exit 2; }
+# arm64 and x86_64 plant code is the same C (both LP64 Linux: same rtwtypes.h and
+# defines.txt); only plant.json's "target" differs, so either builds for either
+if ! grep -q "\"target\": \"$want\"" "$plant/plant.json"; then
+    grep -qE '"target": "(arm64|x86_64)"' "$plant/plant.json" || {
+        echo "plant.json was generated for a target other than arm64 or x86_64" >&2; exit 2; }
+    echo "note: the plant code was generated for $(sed -n 's/.*"target": "\([^"]*\)".*/\1/p' "$plant/plant.json"), building it for $want (same C)"
+fi
 out="${out:-$luna/target/bench-$target}"
 target_dir="${CARGO_TARGET_DIR:-$luna/target}"
 

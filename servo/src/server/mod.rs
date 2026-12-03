@@ -13,7 +13,12 @@ pub mod telemetry;
 /// All server API route functions.
 pub mod routes;
 
-use std::{io, net::SocketAddr, path::Path, sync::Arc};
+use std::{
+    io,
+    net::{Ipv4Addr, SocketAddr},
+    path::Path,
+    sync::Arc,
+};
 
 use axum::Router;
 pub use database::Database;
@@ -30,6 +35,8 @@ use tower_http::cors::{self, CorsLayer};
 /// Contains all of Servo's shared server state.
 #[derive(Clone, Debug)]
 pub struct Shared {
+    /// Local address for the API, FC connection, and telemetry listeners.
+    pub(crate) bind_ip: Ipv4Addr,
     /// The database, a wrapper over `Arc<Mutex<SqlConnection>>`, so that it may
     /// be accessed in route functions.
     pub database: Database,
@@ -71,6 +78,7 @@ impl Server {
         }
 
         let shared = Shared {
+            bind_ip: Ipv4Addr::UNSPECIFIED,
             database,
             flight: Arc::new((Mutex::new(None), Notify::new())),
             ground: Arc::new((Mutex::new(None), Notify::new())),
@@ -139,13 +147,14 @@ impl Server {
                 "/operator/reco-command",
                 post(routes::send_reco_gui_command),
             )
+            .route("/operator/ctv-command", post(routes::send_ctv_command))
             .route("/operator/arm-lugs", post(routes::arm_lugs))
             .route("/operator/detonate-lugs", post(routes::detonate_lugs))
             .layer(cors)
             .with_state(self.shared.clone())
             .into_make_service_with_connect_info::<SocketAddr>();
 
-        let listener = TcpListener::bind("0.0.0.0:7200").await?;
+        let listener = TcpListener::bind((self.shared.bind_ip, 7200)).await?;
         axum::serve(listener, router)
             .with_graceful_shutdown(wait_for_display_end(shutdown_future))
             .await?;

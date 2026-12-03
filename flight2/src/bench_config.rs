@@ -1,10 +1,12 @@
-//! Every value the sim-plant bench test may need to change at the bench,
-//! read from one JSON file at startup (`--sim-config`), so nothing needs a
-//! rebuild: the caps on what reaches the EC, the EDF and RCS fan thrusts,
-//! the ESC throttle map and the PA-12 mounting geometry.
+//! Every value of the vehicle that may need to change at the bench, read from
+//! one JSON file at startup (the flight computer's `--gnc-vehicle-config`, the
+//! sim-plant bench's `--sim-config`), so nothing needs a rebuild: the caps on
+//! what reaches the EC, the EDF and RCS fan thrusts, the ESC throttle map, the
+//! PA-12 mounting geometry and where the IMU sits relative to the CG.
 //!
-//! Any field left out keeps its default; unknown fields and out-of-range
-//! values are rejected with the field's name. Defaults are the hopper sim's
+//! Bench files fill omitted values with defaults. Flight files require every
+//! calibration value and use the flight controller's output limits. Unknown
+//! fields and out-of-range values are rejected. Defaults are the hopper sim's
 //! CTV numbers (`vehicles/ctv/ctv_config.m`) and placeholder PA-12 geometry,
 //! all to be tuned at the bench.
 //!
@@ -18,7 +20,8 @@
 //!     "pitch": { "r_m": 0.05, "d_m": 0.12, "centered_length_m": 0.13,
 //!                "retracted_length_m": 0.1165, "stroke_m": 0.0269, "inverted": false },
 //!     "yaw":   { "...": "same fields" }
-//!   }
+//!   },
+//!   "imu_lever_m": [0.0, 0.0, 0.0]
 //! }
 //! ```
 
@@ -45,7 +48,16 @@ pub(crate) struct BenchConfig {
     pub edf: Edf,
     pub rcs: Rcs,
     pub tvc: Tvc,
+    /// The controller's reference point (the CG) relative to the IMU, body
+    /// axes X, Y, Z (x up), m. The navigation filter's position is the IMU's;
+    /// the flight logic moves it to the CG by this lever. Default zero: the
+    /// IMU at the CG, as hopper's sensor models put it. Measure it on the
+    /// vehicle.
+    pub imu_lever_m: [f64; 3],
 }
+
+/// The largest lever accepted, m: anything longer is a typo, not the vehicle.
+const MAX_IMU_LEVER_M: f64 = 2.0;
 
 /// Limits on what reaches the EC. The plant never sees them: it flies the
 /// controller's own command, so the flight stays nominal.
@@ -208,6 +220,46 @@ impl Axis {
 }
 
 impl BenchConfig {
+    /// The flight configuration must supply every calibration value explicitly.
+    pub(crate) fn load_for_flight(path: &Path) -> Result<Self, String> {
+        let load = || {
+            let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+            let value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+            Self::from_flight_value(value)
+        };
+        load().map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    fn from_flight_value(value: serde_json::Value) -> Result<Self, String> {
+        if value.get("caps").is_some() {
+            return Err("caps are only supported by the bench configuration".into());
+        }
+
+        for field in [
+            "/edf/full_thrust_n",
+            "/rcs/fan_thrust_n",
+            "/rcs/arm_m",
+            "/tvc/max_angle_deg",
+            "/imu_lever_m",
+        ] {
+            if value.pointer(field).is_none() {
+                return Err(format!("missing flight calibration {field}"));
+            }
+        }
+        for axis in ["pitch", "yaw"] {
+            for field in ["r_m", "d_m", "centered_length_m", "retracted_length_m", "stroke_m", "inverted"] {
+                let path = format!("/tvc/{axis}/{field}");
+                if value.pointer(&path).is_none() {
+                    return Err(format!("missing flight calibration {path}"));
+                }
+            }
+        }
+
+        let config: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        config.check()?;
+        Ok(config)
+    }
+
     /// The file's values over the defaults, checked; the defaults alone
     /// without a file.
     pub(crate) fn load(path: Option<&Path>) -> Result<BenchConfig, String> {
@@ -252,6 +304,13 @@ impl BenchConfig {
         }
         self.tvc.pitch.check("pitch")?;
         self.tvc.yaw.check("yaw")?;
+        for (axis, v) in ["x", "y", "z"].into_iter().zip(self.imu_lever_m) {
+            if !(v.is_finite() && v.abs() <= MAX_IMU_LEVER_M) {
+                return Err(format!(
+                    "imu_lever_m.{axis} must be within -{MAX_IMU_LEVER_M}..{MAX_IMU_LEVER_M} m (got {v})"
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -265,6 +324,7 @@ impl BenchConfig {
             self.edf.full_thrust_n,
             self.rcs.fan_thrust_n * self.rcs.arm_m,
         )
+        .with_tvc_limit_deg(self.tvc.max_angle_deg)
     }
 
     /// Axes whose stroke can't reach the gimbal limit (commands there get
@@ -317,6 +377,10 @@ impl BenchConfig {
                 axis(&self.tvc.pitch)
             ),
             format!("     yaw (A2) {}", axis(&self.tvc.yaw)),
+            format!(
+                "IMU lever (CG relative to the IMU, body x up): [{:.4}, {:.4}, {:.4}] m",
+                self.imu_lever_m[0], self.imu_lever_m[1], self.imu_lever_m[2]
+            ),
         ]
     }
 }
@@ -372,6 +436,36 @@ mod tests {
         let config: BenchConfig = serde_json::from_str(json).map_err(|e| e.to_string())?;
         config.check()?;
         Ok(config)
+    }
+
+    #[test]
+    fn the_imu_lever_comes_from_the_file_and_defaults_to_zero() {
+        assert_eq!(parse("{}").unwrap().imu_lever_m, [0.0; 3]);
+        assert_eq!(
+            parse(r#"{ "imu_lever_m": [-0.3, 0.02, -0.01] }"#).unwrap().imu_lever_m,
+            [-0.3, 0.02, -0.01]
+        );
+    }
+
+    #[test]
+    fn flight_calibration_requires_explicit_values_and_rejects_bench_caps() {
+        use serde_json::json;
+
+        assert!(BenchConfig::from_flight_value(json!({})).unwrap_err().contains("/edf/full_thrust_n"));
+        let mut vehicle: serde_json::Value =
+            serde_json::from_str(include_str!("../../sitl/hopper_plant/bench/sil.json")).unwrap();
+        assert!(BenchConfig::from_flight_value(vehicle.clone()).unwrap_err().contains("caps"));
+        vehicle.as_object_mut().unwrap().remove("caps");
+        assert!(BenchConfig::from_flight_value(vehicle.clone()).is_ok());
+        vehicle["tvc"]["yaw"].as_object_mut().unwrap().remove("inverted");
+        assert!(BenchConfig::from_flight_value(vehicle).unwrap_err().contains("/tvc/yaw/inverted"));
+    }
+
+    #[test]
+    fn an_imu_lever_that_cannot_be_the_vehicle_is_refused_by_name() {
+        let error = parse(r#"{ "imu_lever_m": [0.0, 3.5, 0.0] }"#).unwrap_err();
+        assert!(error.contains("imu_lever_m.y"), "{error}");
+        assert!(parse(r#"{ "imu_lever_m": [0.0, 0.0] }"#).is_err(), "three values");
     }
 
     #[test]
