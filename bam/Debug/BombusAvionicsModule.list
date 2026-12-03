@@ -7,23 +7,23 @@ Idx Name          Size      VMA       LMA       File off  Algn
                   CONTENTS, ALLOC, LOAD, READONLY, DATA
   1 .text         0006642c  08000250  08000250  00001250  2**3
                   CONTENTS, ALLOC, LOAD, READONLY, CODE
-  2 .rodata       00002280  08066680  08066680  00067680  2**3
+  2 .rodata       00002278  08066680  08066680  00067680  2**3
                   CONTENTS, ALLOC, LOAD, READONLY, DATA
-  3 .ARM.extab    00000000  08068900  08068900  0006b190  2**0
+  3 .ARM.extab    00000000  080688f8  080688f8  0006b190  2**0
                   CONTENTS, READONLY
-  4 .ARM          00000008  08068900  08068900  00069900  2**2
+  4 .ARM          00000008  080688f8  080688f8  000698f8  2**2
                   CONTENTS, ALLOC, LOAD, READONLY, DATA
-  5 .preinit_array 00000000  08068908  08068908  0006b190  2**0
+  5 .preinit_array 00000000  08068900  08068900  0006b190  2**0
                   CONTENTS, ALLOC, LOAD, DATA
-  6 .init_array   00000004  08068908  08068908  00069908  2**2
+  6 .init_array   00000004  08068900  08068900  00069900  2**2
                   CONTENTS, ALLOC, LOAD, READONLY, DATA
-  7 .fini_array   00000004  0806890c  0806890c  0006990c  2**2
+  7 .fini_array   00000004  08068904  08068904  00069904  2**2
                   CONTENTS, ALLOC, LOAD, READONLY, DATA
-  8 .data         00001190  20000000  08068910  0006a000  2**3
+  8 .data         00001190  20000000  08068908  0006a000  2**3
                   CONTENTS, ALLOC, LOAD, DATA
-  9 .bss          00006ce4  20001190  08069aa0  0006b190  2**3
+  9 .bss          00006ce4  20001190  08069a98  0006b190  2**3
                   ALLOC
- 10 ._user_heap_stack 00012204  20007e74  08069aa0  0006be74  2**0
+ 10 ._user_heap_stack 00012204  20007e74  08069a98  0006be74  2**0
                   ALLOC
  11 .ARM.attributes 00000036  00000000  00000000  0006b190  2**0
                   CONTENTS, READONLY
@@ -29672,7 +29672,7 @@ logical dlaisnan_(doublereal *din1, doublereal *din2)
  800efac:	3ff00000 	.word	0x3ff00000
  800efb0:	20001210 	.word	0x20001210
  800efb4:	200011f0 	.word	0x200011f0
- 800efb8:	08067198 	.word	0x08067198
+ 800efb8:	0806718c 	.word	0x0806718c
 	    ur11 = crv[icmax - 1];
  800efbc:	ed8d 7b06 	vstr	d7, [sp, #24]
 	    cr21 = crv[ipivot[(icmax << 2) - 3] - 1];
@@ -30068,7 +30068,7 @@ logical dlaisnan_(doublereal *din1, doublereal *din2)
  800f2e4:	f3af 8000 	nop.w
 	...
  800f2f0:	3ff00000 	.word	0x3ff00000
- 800f2f4:	08067188 	.word	0x08067188
+ 800f2f4:	0806717c 	.word	0x0806717c
 		    br2 = *scale * br2;
 		    bi2 = *scale * bi2;
 		}
@@ -30388,7 +30388,7 @@ logical dlaisnan_(doublereal *din1, doublereal *din2)
  800f5a2:	46ab      	mov	fp, r5
  800f5a4:	e40c      	b.n	800edc0 <dlaln2_+0x148>
  800f5a6:	bf00      	nop
- 800f5a8:	08067178 	.word	0x08067178
+ 800f5a8:	0806716c 	.word	0x0806716c
  800f5ac:	3ff00000 	.word	0x3ff00000
 		if ((d__1 = crv[j - 1], abs(d__1)) > cmax) {
  800f5b0:	e9dd 5604 	ldrd	r5, r6, [sp, #16]
@@ -30766,10 +30766,10 @@ logical dlaisnan_(doublereal *din1, doublereal *din2)
 		    *xnorm = temp * *xnorm;
  800f8f4:	e63a      	b.n	800f56c <dlaln2_+0x8f4>
  800f8f6:	bf00      	nop
- 800f8f8:	08067198 	.word	0x08067198
+ 800f8f8:	0806718c 	.word	0x0806718c
  800f8fc:	3ff00000 	.word	0x3ff00000
- 800f900:	08067188 	.word	0x08067188
- 800f904:	08067178 	.word	0x08067178
+ 800f900:	0806717c 	.word	0x0806717c
+ 800f904:	0806716c 	.word	0x0806716c
 	    csr = *ca * a[a_dim1 + 1] - *wr * *d1;
  800f908:	9b3b      	ldr	r3, [sp, #236]	@ 0xec
  800f90a:	993a      	ldr	r1, [sp, #232]	@ 0xe8
@@ -66420,12 +66420,12 @@ L10:
  80212bc:	f7fe bfda 	b.w	8020274 <dlasy2_+0x2a8>
  80212c0:	200002e0 	.word	0x200002e0
  80212c4:	200002e4 	.word	0x200002e4
- 80212c8:	08067208 	.word	0x08067208
- 80212cc:	08067218 	.word	0x08067218
- 80212d0:	080671f8 	.word	0x080671f8
+ 80212c8:	080671fc 	.word	0x080671fc
+ 80212cc:	0806720c 	.word	0x0806720c
+ 80212d0:	080671ec 	.word	0x080671ec
  80212d4:	3ff00000 	.word	0x3ff00000
- 80212d8:	080671e8 	.word	0x080671e8
- 80212dc:	080671d8 	.word	0x080671d8
+ 80212d8:	080671dc 	.word	0x080671dc
+ 80212dc:	080671cc 	.word	0x080671cc
     d__5 = smin, d__6 = (d__1 = tl[tl_dim1 + 1], abs(d__1)), d__5 = max(d__5,
  80212e0:	e9dd 0118 	ldrd	r0, r1, [sp, #96]	@ 0x60
  80212e4:	4602      	mov	r2, r0
@@ -154543,7 +154543,7 @@ nogood:
 	...
  804b368:	20001434 	.word	0x20001434
  804b36c:	08066fe0 	.word	0x08066fe0
- 804b370:	08067e1d 	.word	0x08067e1d
+ 804b370:	08067e11 	.word	0x08067e11
  804b374:	20001424 	.word	0x20001424
  804b378:	08066ff0 	.word	0x08066ff0
  804b37c:	08066fe8 	.word	0x08066fe8
@@ -155075,7 +155075,7 @@ wrt_Z(Uint *n, int w, int minlen, ftnlen len)
  804b6ac:	e7ce      	b.n	804b64c <wrt_Z+0x78>
  804b6ae:	bf00      	nop
  804b6b0:	20001424 	.word	0x20001424
- 804b6b4:	08067228 	.word	0x08067228
+ 804b6b4:	0806721c 	.word	0x0806721c
 
 0804b6b8 <mv_cur>:
 	f__cursor = 0;
@@ -163968,7 +163968,7 @@ void update_GPS(const arm_matrix_instance_f32* x_minus, const arm_matrix_instanc
  804f4fe:	e005      	b.n	804f50c <update_GPS+0x36c>
  804f500:	447a0000 	.word	0x447a0000
  804f504:	00000000 	.word	0x00000000
- 804f508:	08067240 	.word	0x08067240
+ 804f508:	08067234 	.word	0x08067234
 
 	// Sum: P_plus = temp2 + KRK
 	arm_mat_init_f32(P_plus, 21, 21, P_plus_data);
@@ -164464,7 +164464,7 @@ imu_status_t readIMUSingleRegister(spi_device_t* imuSPI, imu_reg_t imuRegNum, ui
 }
  804f82c:	4770      	bx	lr
  804f82e:	bf00      	nop
- 804f830:	080672e0 	.word	0x080672e0
+ 804f830:	080672d4 	.word	0x080672d4
 
 0804f834 <readIMUMultipleRegisters>:
 	if (startRegNum < IMU_MIN_REG) {
@@ -164500,7 +164500,7 @@ imu_status_t readIMUMultipleRegisters(spi_device_t* imuSPI, imu_reg_t startRegNu
  804f86a:	2004      	movs	r0, #4
  804f86c:	4770      	bx	lr
  804f86e:	bf00      	nop
- 804f870:	080672e0 	.word	0x080672e0
+ 804f870:	080672d4 	.word	0x080672d4
 
 0804f874 <initializeIMU>:
  *     A SPI communication error occurred while reading or writing registers.
@@ -164677,9 +164677,9 @@ imu_status_t initializeIMU(spi_device_t* imuSPI, imu_handler_t* imuHandler) {
  804f998:	eddf 7a0d 	vldr	s15, [pc, #52]	@ 804f9d0 <initializeIMU+0x15c>
  804f99c:	e7c7      	b.n	804f92e <initializeIMU+0xba>
  804f99e:	bf00      	nop
- 804f9a0:	08067254 	.word	0x08067254
- 804f9a4:	08067260 	.word	0x08067260
- 804f9a8:	080672e0 	.word	0x080672e0
+ 804f9a0:	08067248 	.word	0x08067248
+ 804f9a4:	08067254 	.word	0x08067254
+ 804f9a8:	080672d4 	.word	0x080672d4
  804f9ac:	3b9cd0e7 	.word	0x3b9cd0e7
  804f9b0:	3a1cd0e7 	.word	0x3a1cd0e7
  804f9b4:	3e0f5c29 	.word	0x3e0f5c29
@@ -164690,7 +164690,7 @@ imu_status_t initializeIMU(spi_device_t* imuSPI, imu_handler_t* imuHandler) {
  804f9c8:	3a9cd0e7 	.word	0x3a9cd0e7
  804f9cc:	3d8f5c29 	.word	0x3d8f5c29
  804f9d0:	3d0f5c29 	.word	0x3d0f5c29
- 804f9d4:	08067248 	.word	0x08067248
+ 804f9d4:	0806723c 	.word	0x0806723c
 
 0804f9d8 <getIMUData>:
  * - This function assumes all requested registers are valid and readable.
@@ -165036,7 +165036,7 @@ mag_status_t lis2mdl_read_single_reg(spi_device_t* magSPI, mag_reg_t magRegNum, 
  804fba4:	2004      	movs	r0, #4
 }
  804fba6:	4770      	bx	lr
- 804fba8:	080673d4 	.word	0x080673d4
+ 804fba8:	080673c8 	.word	0x080673c8
 
 0804fbac <lis2mdl_read_multiple_reg>:
 	if (endRegNum > MAG_MAX_REG) {
@@ -165069,7 +165069,7 @@ mag_status_t lis2mdl_read_multiple_reg(spi_device_t* magSPI, mag_reg_t startRegN
  804fbdc:	2004      	movs	r0, #4
  804fbde:	4770      	bx	lr
  804fbe0:	f7ff bf8a 	b.w	804faf8 <lis2mdl_read_multiple_reg.part.0>
- 804fbe4:	080673d4 	.word	0x080673d4
+ 804fbe4:	080673c8 	.word	0x080673c8
 
 0804fbe8 <lis2mdl_initialize_mag>:
  * @retval MAG_COMMS_ERROR or other mag_status_t values
@@ -165176,9 +165176,9 @@ mag_status_t lis2mdl_initialize_mag(spi_device_t* magSPI, mag_handler_t* magHand
  804fc76:	2800      	cmp	r0, #0
  804fc78:	d0e5      	beq.n	804fc46 <lis2mdl_initialize_mag+0x5e>
  804fc7a:	e7cb      	b.n	804fc14 <lis2mdl_initialize_mag+0x2c>
- 804fc7c:	08067360 	.word	0x08067360
- 804fc80:	08067364 	.word	0x08067364
- 804fc84:	080673d4 	.word	0x080673d4
+ 804fc7c:	08067354 	.word	0x08067354
+ 804fc80:	08067358 	.word	0x08067358
+ 804fc84:	080673c8 	.word	0x080673c8
 
 0804fc88 <lis2mdl_get_mag_data>:
  *
@@ -169371,7 +169371,7 @@ void gather_adc_data(void) {
  8051900:	200069ac 	.word	0x200069ac
  8051904:	200069a0 	.word	0x200069a0
  8051908:	200056bc 	.word	0x200056bc
- 805190c:	0806723c 	.word	0x0806723c
+ 805190c:	08067230 	.word	0x08067230
  8051910:	20005ac4 	.word	0x20005ac4
  8051914:	200061b0 	.word	0x200061b0
  8051918:	200061a8 	.word	0x200061a8
@@ -170180,7 +170180,7 @@ int sd_mount(void) {
  8051ecc:	bd10      	pop	{r4, pc}
  8051ece:	bf00      	nop
  8051ed0:	200077e4 	.word	0x200077e4
- 8051ed4:	08067444 	.word	0x08067444
+ 8051ed4:	08067438 	.word	0x08067438
  8051ed8:	200075b4 	.word	0x200075b4
 
 08051edc <sd_open_new_file>:
@@ -170294,7 +170294,7 @@ void sd_list_directory_recursive(const char *path, int depth) {
  8051f76:	2b00      	cmp	r3, #0
  8051f78:	d0c2      	beq.n	8051f00 <sd_list_directory_recursive+0x14>
  8051f7a:	e7d6      	b.n	8051f2a <sd_list_directory_recursive+0x3e>
- 8051f7c:	08067084 	.word	0x08067084
+ 8051f7c:	08067078 	.word	0x08067078
 
 08051f80 <sd_list_files>:
 
@@ -170359,7 +170359,7 @@ FRESULT write_state_vector_header(FIL *file)
 }
  8051fbc:	4770      	bx	lr
  8051fbe:	bf00      	nop
- 8051fc0:	08067458 	.word	0x08067458
+ 8051fc0:	0806744c 	.word	0x0806744c
 
 08051fc4 <write_state_vector>:
                            uint32_t timestamp,
@@ -170638,7 +170638,7 @@ FRESULT write_state_vector_header(FIL *file)
 }
  80521ca:	b057      	add	sp, #348	@ 0x15c
  80521cc:	e8bd 83f0 	ldmia.w	sp!, {r4, r5, r6, r7, r8, r9, pc}
- 80521d0:	0806708c 	.word	0x0806708c
+ 80521d0:	08067080 	.word	0x08067080
  80521d4:	200077e8 	.word	0x200077e8
 
 080521d8 <SD_SendCommand>:
@@ -173911,7 +173911,7 @@ LoopForever:
   ldr r1, =_edata
  8053704:	20001190 	.word	0x20001190
   ldr r2, =_sidata
- 8053708:	08068910 	.word	0x08068910
+ 8053708:	08068908 	.word	0x08068908
   ldr r2, =_sbss
  805370c:	20001190 	.word	0x20001190
   ldr r4, =_ebss
@@ -174331,7 +174331,7 @@ ARM_DSP_ATTRIBUTE void arm_dot_prod_f64(
  80538f0:	f85d fb04 	ldr.w	pc, [sp], #4
  80538f4:	3b360b61 	.word	0x3b360b61
  80538f8:	44000000 	.word	0x44000000
- 80538fc:	08067570 	.word	0x08067570
+ 80538fc:	08067564 	.word	0x08067564
  8053900:	3c490fdb 	.word	0x3c490fdb
 
 08053904 <arm_cos_f32>:
@@ -174426,7 +174426,7 @@ ARM_DSP_ATTRIBUTE void arm_dot_prod_f64(
  8053982:	e7e8      	b.n	8053956 <arm_cos_f32+0x52>
  8053984:	3e22f983 	.word	0x3e22f983
  8053988:	44000000 	.word	0x44000000
- 805398c:	08067570 	.word	0x08067570
+ 805398c:	08067564 	.word	0x08067564
 
 08053990 <arm_sin_f32>:
   int32_t n;
@@ -174519,7 +174519,7 @@ ARM_DSP_ATTRIBUTE void arm_dot_prod_f64(
  8053a0a:	e7e8      	b.n	80539de <arm_sin_f32+0x4e>
  8053a0c:	3e22f983 	.word	0x3e22f983
  8053a10:	44000000 	.word	0x44000000
- 8053a14:	08067570 	.word	0x08067570
+ 8053a14:	08067564 	.word	0x08067564
 
 08053a18 <arm_householder_f64>:
     const float64_t threshold,
@@ -177012,7 +177012,7 @@ __weak HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
  8054a28:	bd10      	pop	{r4, pc}
  8054a2a:	bf00      	nop
  8054a2c:	44020c00 	.word	0x44020c00
- 8054a30:	08067560 	.word	0x08067560
+ 8054a30:	08067554 	.word	0x08067554
  8054a34:	20000fbc 	.word	0x20000fbc
 
 08054a38 <HAL_IncTick>:
@@ -185013,7 +185013,7 @@ uint32_t HAL_RCC_GetHCLKFreq(void)
  8057ba2:	bf00      	nop
  8057ba4:	44020c00 	.word	0x44020c00
  8057ba8:	03d09000 	.word	0x03d09000
- 8057bac:	08067560 	.word	0x08067560
+ 8057bac:	08067554 	.word	0x08067554
  8057bb0:	20000fbc 	.word	0x20000fbc
  8057bb4:	20000fc4 	.word	0x20000fc4
           if ((HAL_GetTick() - tickstart) > RCC_PLL_TIMEOUT_VALUE)
@@ -185515,7 +185515,7 @@ uint32_t HAL_RCC_GetHCLKFreq(void)
  8057f84:	40022000 	.word	0x40022000
  8057f88:	44020c00 	.word	0x44020c00
  8057f8c:	03d09000 	.word	0x03d09000
- 8057f90:	08067560 	.word	0x08067560
+ 8057f90:	08067554 	.word	0x08067554
  8057f94:	20000fc4 	.word	0x20000fc4
  8057f98:	20000fbc 	.word	0x20000fbc
  8057f9c:	003d0900 	.word	0x003d0900
@@ -185637,7 +185637,7 @@ uint32_t HAL_RCC_GetHCLKFreq(void)
  805806e:	e7e0      	b.n	8058032 <HAL_RCC_GetHCLKFreq+0x26>
  8058070:	44020c00 	.word	0x44020c00
  8058074:	03d09000 	.word	0x03d09000
- 8058078:	08067560 	.word	0x08067560
+ 8058078:	08067554 	.word	0x08067554
  805807c:	20000fbc 	.word	0x20000fbc
  8058080:	003d0900 	.word	0x003d0900
  8058084:	017d7840 	.word	0x017d7840
@@ -185716,9 +185716,9 @@ uint32_t HAL_RCC_GetPCLK1Freq(void)
  80580fe:	e7d6      	b.n	80580ae <HAL_RCC_GetPCLK1Freq+0x26>
  8058100:	44020c00 	.word	0x44020c00
  8058104:	03d09000 	.word	0x03d09000
- 8058108:	08067560 	.word	0x08067560
+ 8058108:	08067554 	.word	0x08067554
  805810c:	20000fbc 	.word	0x20000fbc
- 8058110:	08067558 	.word	0x08067558
+ 8058110:	0806754c 	.word	0x0806754c
  8058114:	003d0900 	.word	0x003d0900
  8058118:	017d7840 	.word	0x017d7840
 
@@ -185796,9 +185796,9 @@ uint32_t HAL_RCC_GetPCLK2Freq(void)
  8058192:	e7d6      	b.n	8058142 <HAL_RCC_GetPCLK2Freq+0x26>
  8058194:	44020c00 	.word	0x44020c00
  8058198:	03d09000 	.word	0x03d09000
- 805819c:	08067560 	.word	0x08067560
+ 805819c:	08067554 	.word	0x08067554
  80581a0:	20000fbc 	.word	0x20000fbc
- 80581a4:	08067558 	.word	0x08067558
+ 80581a4:	0806754c 	.word	0x0806754c
  80581a8:	003d0900 	.word	0x003d0900
  80581ac:	017d7840 	.word	0x017d7840
 
@@ -185876,9 +185876,9 @@ uint32_t HAL_RCC_GetPCLK3Freq(void)
  8058226:	e7d6      	b.n	80581d6 <HAL_RCC_GetPCLK3Freq+0x26>
  8058228:	44020c00 	.word	0x44020c00
  805822c:	03d09000 	.word	0x03d09000
- 8058230:	08067560 	.word	0x08067560
+ 8058230:	08067554 	.word	0x08067554
  8058234:	20000fbc 	.word	0x20000fbc
- 8058238:	08067558 	.word	0x08067558
+ 8058238:	0806754c 	.word	0x0806754c
  805823c:	003d0900 	.word	0x003d0900
  8058240:	017d7840 	.word	0x017d7840
 
@@ -198430,7 +198430,7 @@ static void UART_EndTransmit_IT(UART_HandleTypeDef *huart)
  805e248:	44002400 	.word	0x44002400
  805e24c:	40013800 	.word	0x40013800
  805e250:	40004400 	.word	0x40004400
- 805e254:	08067d74 	.word	0x08067d74
+ 805e254:	08067d68 	.word	0x08067d68
  805e258:	000ffcff 	.word	0x000ffcff
  805e25c:	40008400 	.word	0x40008400
 
@@ -198632,8 +198632,8 @@ __weak void HAL_UARTEx_TxFifoEmptyCallback(UART_HandleTypeDef *huart)
  805e320:	2002      	movs	r0, #2
 }
  805e322:	4770      	bx	lr
- 805e324:	08067d94 	.word	0x08067d94
- 805e328:	08067d8c 	.word	0x08067d8c
+ 805e324:	08067d88 	.word	0x08067d88
+ 805e328:	08067d80 	.word	0x08067d80
 
 0805e32c <HAL_UARTEx_SetRxFifoThreshold>:
   __HAL_LOCK(huart);
@@ -198718,8 +198718,8 @@ __weak void HAL_UARTEx_TxFifoEmptyCallback(UART_HandleTypeDef *huart)
  805e3a4:	2002      	movs	r0, #2
 }
  805e3a6:	4770      	bx	lr
- 805e3a8:	08067d94 	.word	0x08067d94
- 805e3ac:	08067d8c 	.word	0x08067d8c
+ 805e3a8:	08067d88 	.word	0x08067d88
+ 805e3ac:	08067d80 	.word	0x08067d80
 
 0805e3b0 <get_fattime>:
 DWORD get_fattime(void)
@@ -201528,8 +201528,8 @@ FRESULT f_write (
  805f72c:	2004      	movs	r0, #4
 	return res;
  805f72e:	e698      	b.n	805f462 <follow_path+0x76>
- 805f730:	08067168 	.word	0x08067168
- 805f734:	08067d9c 	.word	0x08067d9c
+ 805f730:	0806715c 	.word	0x0806715c
+ 805f734:	08067d90 	.word	0x08067d90
 
 0805f738 <remove_chain>:
 	if (clst < 2 || clst >= fs->n_fatent) {	/* Check range */
@@ -203828,7 +203828,7 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  806078c:	d1f6      	bne.n	806077c <_strtol_l.isra.0+0xd8>
  806078e:	f8c8 1000 	str.w	r1, [r8]
  8060792:	e794      	b.n	80606be <_strtol_l.isra.0+0x1a>
- 8060794:	08067e1d 	.word	0x08067e1d
+ 8060794:	08067e11 	.word	0x08067e11
 
 08060798 <strtol>:
  8060798:	4613      	mov	r3, r2
@@ -204260,11 +204260,11 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8060bac:	e7ee      	b.n	8060b8c <_printf_float+0x2a4>
  8060bae:	bf00      	nop
  8060bb0:	7fefffff 	.word	0x7fefffff
- 8060bb4:	08067f21 	.word	0x08067f21
- 8060bb8:	08067f1d 	.word	0x08067f1d
- 8060bbc:	08067f29 	.word	0x08067f29
- 8060bc0:	08067f25 	.word	0x08067f25
- 8060bc4:	08067f2d 	.word	0x08067f2d
+ 8060bb4:	08067f15 	.word	0x08067f15
+ 8060bb8:	08067f11 	.word	0x08067f11
+ 8060bbc:	08067f1d 	.word	0x08067f1d
+ 8060bc0:	08067f19 	.word	0x08067f19
+ 8060bc4:	08067f21 	.word	0x08067f21
  8060bc8:	6da3      	ldr	r3, [r4, #88]	@ 0x58
  8060bca:	f8dd a028 	ldr.w	sl, [sp, #40]	@ 0x28
  8060bce:	4553      	cmp	r3, sl
@@ -204742,8 +204742,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  806104c:	2500      	movs	r5, #0
  806104e:	f104 0619 	add.w	r6, r4, #25
  8061052:	e7f5      	b.n	8061040 <_printf_i+0x220>
- 8061054:	08067f2f 	.word	0x08067f2f
- 8061058:	08067f40 	.word	0x08067f40
+ 8061054:	08067f23 	.word	0x08067f23
+ 8061058:	08067f34 	.word	0x08067f34
 
 0806105c <_fclose_r>:
  806105c:	b570      	push	{r4, r5, r6, lr}
@@ -205871,8 +205871,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8061a84:	f000 ff8b 	bl	806299e <__retarget_lock_release_recursive>
  8061a88:	e7b6      	b.n	80619f8 <_perror_r+0x70>
  8061a8a:	bf00      	nop
- 8061a8c:	080686a5 	.word	0x080686a5
- 8061a90:	08068675 	.word	0x08068675
+ 8061a8c:	08068699 	.word	0x08068699
+ 8061a90:	08068669 	.word	0x08068669
 
 08061a94 <perror>:
  8061a94:	4b02      	ldr	r3, [pc, #8]	@ (8061aa0 <perror+0xc>)
@@ -206406,7 +206406,7 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8061f34:	e7d9      	b.n	8061eea <_tmpfile_r+0x1a>
  8061f36:	bf00      	nop
  8061f38:	00010a02 	.word	0x00010a02
- 8061f3c:	08067f51 	.word	0x08067f51
+ 8061f3c:	08067f45 	.word	0x08067f45
 
 08061f40 <tmpfile>:
  8061f40:	4b01      	ldr	r3, [pc, #4]	@ (8061f48 <tmpfile+0x8>)
@@ -206456,7 +206456,7 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8061fae:	2001      	movs	r0, #1
  8061fb0:	e7f6      	b.n	8061fa0 <worker+0x54>
  8061fb2:	bf00      	nop
- 8061fb4:	08067f55 	.word	0x08067f55
+ 8061fb4:	08067f49 	.word	0x08067f49
 
 08061fb8 <_tmpnam_r>:
  8061fb8:	b537      	push	{r0, r1, r2, r4, r5, lr}
@@ -206493,10 +206493,10 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8062002:	bd30      	pop	{r4, r5, pc}
  8062004:	4605      	mov	r5, r0
  8062006:	e7fa      	b.n	8061ffe <_tmpnam_r+0x46>
- 8062008:	08067f60 	.word	0x08067f60
- 806200c:	08067f77 	.word	0x08067f77
- 8062010:	08067fd0 	.word	0x08067fd0
- 8062014:	0806861d 	.word	0x0806861d
+ 8062008:	08067f54 	.word	0x08067f54
+ 806200c:	08067f6b 	.word	0x08067f6b
+ 8062010:	08067fc4 	.word	0x08067fc4
+ 8062014:	08068611 	.word	0x08068611
 
 08062018 <__swbuf_r>:
  8062018:	b5f8      	push	{r3, r4, r5, r6, r7, lr}
@@ -207127,87 +207127,87 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80625ea:	e757      	b.n	806249c <_strerror_r+0x134>
  80625ec:	4b50      	ldr	r3, [pc, #320]	@ (8062730 <_strerror_r+0x3c8>)
  80625ee:	e755      	b.n	806249c <_strerror_r+0x134>
- 80625f0:	08067fd5 	.word	0x08067fd5
- 80625f4:	08067fe7 	.word	0x08067fe7
- 80625f8:	08068001 	.word	0x08068001
- 80625fc:	08068011 	.word	0x08068011
- 8062600:	08068029 	.word	0x08068029
- 8062604:	08068033 	.word	0x08068033
- 8062608:	0806804d 	.word	0x0806804d
- 806260c:	0806805f 	.word	0x0806805f
- 8062610:	08068071 	.word	0x08068071
- 8062614:	0806808a 	.word	0x0806808a
- 8062618:	0806809a 	.word	0x0806809a
- 806261c:	080680a6 	.word	0x080680a6
- 8062620:	080680c3 	.word	0x080680c3
- 8062624:	080680d5 	.word	0x080680d5
- 8062628:	080680e6 	.word	0x080680e6
- 806262c:	080680f8 	.word	0x080680f8
- 8062630:	08068104 	.word	0x08068104
- 8062634:	0806811c 	.word	0x0806811c
- 8062638:	08068128 	.word	0x08068128
- 806263c:	0806813a 	.word	0x0806813a
- 8062640:	08068149 	.word	0x08068149
- 8062644:	08068159 	.word	0x08068159
- 8062648:	08068166 	.word	0x08068166
- 806264c:	08068185 	.word	0x08068185
- 8062650:	08068194 	.word	0x08068194
- 8062654:	080681a5 	.word	0x080681a5
- 8062658:	080681c9 	.word	0x080681c9
- 806265c:	080681e7 	.word	0x080681e7
- 8062660:	08068205 	.word	0x08068205
- 8062664:	08068225 	.word	0x08068225
- 8062668:	0806823c 	.word	0x0806823c
- 806266c:	0806824b 	.word	0x0806824b
- 8062670:	0806825a 	.word	0x0806825a
- 8062674:	0806826e 	.word	0x0806826e
- 8062678:	08068286 	.word	0x08068286
- 806267c:	08068294 	.word	0x08068294
- 8062680:	080682a1 	.word	0x080682a1
- 8062684:	080682b7 	.word	0x080682b7
- 8062688:	080682c6 	.word	0x080682c6
- 806268c:	080682d2 	.word	0x080682d2
- 8062690:	08068301 	.word	0x08068301
- 8062694:	08068312 	.word	0x08068312
- 8062698:	0806832d 	.word	0x0806832d
- 806269c:	08068340 	.word	0x08068340
- 80626a0:	08068356 	.word	0x08068356
- 80626a4:	0806835f 	.word	0x0806835f
- 80626a8:	08068376 	.word	0x08068376
- 80626ac:	0806837e 	.word	0x0806837e
- 80626b0:	0806838b 	.word	0x0806838b
- 80626b4:	080683a0 	.word	0x080683a0
- 80626b8:	080683b4 	.word	0x080683b4
- 80626bc:	080683cc 	.word	0x080683cc
- 80626c0:	080683db 	.word	0x080683db
- 80626c4:	080683ec 	.word	0x080683ec
- 80626c8:	080683ff 	.word	0x080683ff
- 80626cc:	0806840b 	.word	0x0806840b
- 80626d0:	08068424 	.word	0x08068424
- 80626d4:	08068438 	.word	0x08068438
- 80626d8:	08068453 	.word	0x08068453
- 80626dc:	0806846b 	.word	0x0806846b
- 80626e0:	08068485 	.word	0x08068485
- 80626e4:	0806848d 	.word	0x0806848d
- 80626e8:	080684bd 	.word	0x080684bd
- 80626ec:	080684dc 	.word	0x080684dc
- 80626f0:	080684fb 	.word	0x080684fb
- 80626f4:	08068512 	.word	0x08068512
- 80626f8:	08068525 	.word	0x08068525
- 80626fc:	0806853e 	.word	0x0806853e
- 8062700:	08068555 	.word	0x08068555
- 8062704:	0806856b 	.word	0x0806856b
- 8062708:	0806858c 	.word	0x0806858c
- 806270c:	080685a4 	.word	0x080685a4
- 8062710:	080685c0 	.word	0x080685c0
- 8062714:	080685d3 	.word	0x080685d3
- 8062718:	080685e9 	.word	0x080685e9
- 806271c:	080685fd 	.word	0x080685fd
- 8062720:	0806861f 	.word	0x0806861f
- 8062724:	08068645 	.word	0x08068645
- 8062728:	08068656 	.word	0x08068656
- 806272c:	080686a6 	.word	0x080686a6
- 8062730:	08067fdd 	.word	0x08067fdd
+ 80625f0:	08067fc9 	.word	0x08067fc9
+ 80625f4:	08067fdb 	.word	0x08067fdb
+ 80625f8:	08067ff5 	.word	0x08067ff5
+ 80625fc:	08068005 	.word	0x08068005
+ 8062600:	0806801d 	.word	0x0806801d
+ 8062604:	08068027 	.word	0x08068027
+ 8062608:	08068041 	.word	0x08068041
+ 806260c:	08068053 	.word	0x08068053
+ 8062610:	08068065 	.word	0x08068065
+ 8062614:	0806807e 	.word	0x0806807e
+ 8062618:	0806808e 	.word	0x0806808e
+ 806261c:	0806809a 	.word	0x0806809a
+ 8062620:	080680b7 	.word	0x080680b7
+ 8062624:	080680c9 	.word	0x080680c9
+ 8062628:	080680da 	.word	0x080680da
+ 806262c:	080680ec 	.word	0x080680ec
+ 8062630:	080680f8 	.word	0x080680f8
+ 8062634:	08068110 	.word	0x08068110
+ 8062638:	0806811c 	.word	0x0806811c
+ 806263c:	0806812e 	.word	0x0806812e
+ 8062640:	0806813d 	.word	0x0806813d
+ 8062644:	0806814d 	.word	0x0806814d
+ 8062648:	0806815a 	.word	0x0806815a
+ 806264c:	08068179 	.word	0x08068179
+ 8062650:	08068188 	.word	0x08068188
+ 8062654:	08068199 	.word	0x08068199
+ 8062658:	080681bd 	.word	0x080681bd
+ 806265c:	080681db 	.word	0x080681db
+ 8062660:	080681f9 	.word	0x080681f9
+ 8062664:	08068219 	.word	0x08068219
+ 8062668:	08068230 	.word	0x08068230
+ 806266c:	0806823f 	.word	0x0806823f
+ 8062670:	0806824e 	.word	0x0806824e
+ 8062674:	08068262 	.word	0x08068262
+ 8062678:	0806827a 	.word	0x0806827a
+ 806267c:	08068288 	.word	0x08068288
+ 8062680:	08068295 	.word	0x08068295
+ 8062684:	080682ab 	.word	0x080682ab
+ 8062688:	080682ba 	.word	0x080682ba
+ 806268c:	080682c6 	.word	0x080682c6
+ 8062690:	080682f5 	.word	0x080682f5
+ 8062694:	08068306 	.word	0x08068306
+ 8062698:	08068321 	.word	0x08068321
+ 806269c:	08068334 	.word	0x08068334
+ 80626a0:	0806834a 	.word	0x0806834a
+ 80626a4:	08068353 	.word	0x08068353
+ 80626a8:	0806836a 	.word	0x0806836a
+ 80626ac:	08068372 	.word	0x08068372
+ 80626b0:	0806837f 	.word	0x0806837f
+ 80626b4:	08068394 	.word	0x08068394
+ 80626b8:	080683a8 	.word	0x080683a8
+ 80626bc:	080683c0 	.word	0x080683c0
+ 80626c0:	080683cf 	.word	0x080683cf
+ 80626c4:	080683e0 	.word	0x080683e0
+ 80626c8:	080683f3 	.word	0x080683f3
+ 80626cc:	080683ff 	.word	0x080683ff
+ 80626d0:	08068418 	.word	0x08068418
+ 80626d4:	0806842c 	.word	0x0806842c
+ 80626d8:	08068447 	.word	0x08068447
+ 80626dc:	0806845f 	.word	0x0806845f
+ 80626e0:	08068479 	.word	0x08068479
+ 80626e4:	08068481 	.word	0x08068481
+ 80626e8:	080684b1 	.word	0x080684b1
+ 80626ec:	080684d0 	.word	0x080684d0
+ 80626f0:	080684ef 	.word	0x080684ef
+ 80626f4:	08068506 	.word	0x08068506
+ 80626f8:	08068519 	.word	0x08068519
+ 80626fc:	08068532 	.word	0x08068532
+ 8062700:	08068549 	.word	0x08068549
+ 8062704:	0806855f 	.word	0x0806855f
+ 8062708:	08068580 	.word	0x08068580
+ 806270c:	08068598 	.word	0x08068598
+ 8062710:	080685b4 	.word	0x080685b4
+ 8062714:	080685c7 	.word	0x080685c7
+ 8062718:	080685dd 	.word	0x080685dd
+ 806271c:	080685f1 	.word	0x080685f1
+ 8062720:	08068613 	.word	0x08068613
+ 8062724:	08068639 	.word	0x08068639
+ 8062728:	0806864a 	.word	0x0806864a
+ 806272c:	0806869a 	.word	0x0806869a
+ 8062730:	08067fd1 	.word	0x08067fd1
 
 08062734 <strncmp>:
  8062734:	b510      	push	{r4, lr}
@@ -207503,10 +207503,10 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8062982:	3601      	adds	r6, #1
  8062984:	4798      	blx	r3
  8062986:	e7f2      	b.n	806296e <__libc_init_array+0x1e>
- 8062988:	08068908 	.word	0x08068908
- 806298c:	08068908 	.word	0x08068908
- 8062990:	08068908 	.word	0x08068908
- 8062994:	0806890c 	.word	0x0806890c
+ 8062988:	08068900 	.word	0x08068900
+ 806298c:	08068900 	.word	0x08068900
+ 8062990:	08068900 	.word	0x08068900
+ 8062994:	08068904 	.word	0x08068904
 
 08062998 <__retarget_lock_init_recursive>:
  8062998:	4770      	bx	lr
@@ -207571,9 +207571,9 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8062a00:	e7f3      	b.n	80629ea <__assert_func+0x12>
  8062a02:	bf00      	nop
  8062a04:	20000fd4 	.word	0x20000fd4
- 8062a08:	0806866b 	.word	0x0806866b
- 8062a0c:	08068678 	.word	0x08068678
- 8062a10:	080686a6 	.word	0x080686a6
+ 8062a08:	0806865f 	.word	0x0806865f
+ 8062a0c:	0806866c 	.word	0x0806866c
+ 8062a10:	0806869a 	.word	0x0806869a
 
 08062a14 <quorem>:
  8062a14:	e92d 4ff7 	stmdb	sp!, {r0, r1, r2, r4, r5, r6, r7, r8, r9, sl, fp, lr}
@@ -207961,15 +207961,15 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8062df4:	3fc68a28 	.word	0x3fc68a28
  8062df8:	509f79fb 	.word	0x509f79fb
  8062dfc:	3fd34413 	.word	0x3fd34413
- 8062e00:	08067f60 	.word	0x08067f60
- 8062e04:	080686b4 	.word	0x080686b4
+ 8062e00:	08067f54 	.word	0x08067f54
+ 8062e04:	080686a8 	.word	0x080686a8
  8062e08:	7ff00000 	.word	0x7ff00000
- 8062e0c:	08067f2e 	.word	0x08067f2e
+ 8062e0c:	08067f22 	.word	0x08067f22
  8062e10:	3ff80000 	.word	0x3ff80000
- 8062e14:	080687c8 	.word	0x080687c8
- 8062e18:	0806870c 	.word	0x0806870c
- 8062e1c:	080686b0 	.word	0x080686b0
- 8062e20:	08067f2d 	.word	0x08067f2d
+ 8062e14:	080687c0 	.word	0x080687c0
+ 8062e18:	08068700 	.word	0x08068700
+ 8062e1c:	080686a4 	.word	0x080686a4
+ 8062e20:	08067f21 	.word	0x08067f21
  8062e24:	f8d9 301c 	ldr.w	r3, [r9, #28]
  8062e28:	6018      	str	r0, [r3, #0]
  8062e2a:	9b03      	ldr	r3, [sp, #12]
@@ -208198,8 +208198,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80630a8:	e9cd 0104 	strd	r0, r1, [sp, #16]
  80630ac:	e7c4      	b.n	8063038 <_dtoa_r+0x508>
  80630ae:	bf00      	nop
- 80630b0:	080687c8 	.word	0x080687c8
- 80630b4:	080687a0 	.word	0x080687a0
+ 80630b0:	080687c0 	.word	0x080687c0
+ 80630b4:	08068798 	.word	0x08068798
  80630b8:	3ff00000 	.word	0x3ff00000
  80630bc:	40240000 	.word	0x40240000
  80630c0:	401c0000 	.word	0x401c0000
@@ -208829,8 +208829,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80636c6:	9002      	str	r0, [sp, #8]
  80636c8:	e7eb      	b.n	80636a2 <_dtoa_r+0xb72>
  80636ca:	bf00      	nop
- 80636cc:	0806870c 	.word	0x0806870c
- 80636d0:	080686a7 	.word	0x080686a7
+ 80636cc:	08068700 	.word	0x08068700
+ 80636d0:	0806869b 	.word	0x0806869b
 
 080636d4 <_free_r>:
  80636d4:	b538      	push	{r3, r4, r5, lr}
@@ -208954,8 +208954,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80637d8:	e9c0 3303 	strd	r3, r3, [r0, #12]
  80637dc:	e7f7      	b.n	80637ce <_Balloc+0x66>
  80637de:	bf00      	nop
- 80637e0:	08067f60 	.word	0x08067f60
- 80637e4:	0806871d 	.word	0x0806871d
+ 80637e0:	08067f54 	.word	0x08067f54
+ 80637e4:	08068711 	.word	0x08068711
 
 080637e8 <_Bfree>:
  80637e8:	b570      	push	{r4, r5, r6, lr}
@@ -208983,8 +208983,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  806381c:	6021      	str	r1, [r4, #0]
  806381e:	f843 4022 	str.w	r4, [r3, r2, lsl #2]
  8063822:	bd70      	pop	{r4, r5, r6, pc}
- 8063824:	08067f60 	.word	0x08067f60
- 8063828:	0806871d 	.word	0x0806871d
+ 8063824:	08067f54 	.word	0x08067f54
+ 8063828:	08068711 	.word	0x08068711
 
 0806382c <__multadd>:
  806382c:	e92d 41f0 	stmdb	sp!, {r4, r5, r6, r7, r8, lr}
@@ -209038,8 +209038,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80638ac:	6125      	str	r5, [r4, #16]
  80638ae:	4620      	mov	r0, r4
  80638b0:	e8bd 81f0 	ldmia.w	sp!, {r4, r5, r6, r7, r8, pc}
- 80638b4:	0806870c 	.word	0x0806870c
- 80638b8:	0806871d 	.word	0x0806871d
+ 80638b4:	08068700 	.word	0x08068700
+ 80638b8:	08068711 	.word	0x08068711
 
 080638bc <__hi0bits>:
  80638bc:	f5b0 3f80 	cmp.w	r0, #65536	@ 0x10000
@@ -209129,8 +209129,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8063972:	6103      	str	r3, [r0, #16]
  8063974:	bd10      	pop	{r4, pc}
  8063976:	bf00      	nop
- 8063978:	0806870c 	.word	0x0806870c
- 806397c:	0806871d 	.word	0x0806871d
+ 8063978:	08068700 	.word	0x08068700
+ 806397c:	08068711 	.word	0x08068711
 
 08063980 <__multiply>:
  8063980:	e92d 4ff0 	stmdb	sp!, {r4, r5, r6, r7, r8, r9, sl, fp, lr}
@@ -209249,8 +209249,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8063aba:	3e01      	subs	r6, #1
  8063abc:	e79f      	b.n	80639fe <__multiply+0x7e>
  8063abe:	bf00      	nop
- 8063ac0:	0806870c 	.word	0x0806870c
- 8063ac4:	0806871d 	.word	0x0806871d
+ 8063ac0:	08068700 	.word	0x08068700
+ 8063ac4:	08068711 	.word	0x08068711
 
 08063ac8 <__pow5mult>:
  8063ac8:	e92d 43f8 	stmdb	sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -209318,9 +209318,9 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8063b68:	4630      	mov	r0, r6
  8063b6a:	e8bd 83f8 	ldmia.w	sp!, {r3, r4, r5, r6, r7, r8, r9, pc}
  8063b6e:	bf00      	nop
- 8063b70:	08068794 	.word	0x08068794
- 8063b74:	08067f60 	.word	0x08067f60
- 8063b78:	0806871d 	.word	0x0806871d
+ 8063b70:	08068788 	.word	0x08068788
+ 8063b74:	08067f54 	.word	0x08067f54
+ 8063b78:	08068711 	.word	0x08068711
 
 08063b7c <__lshift>:
  8063b7c:	e92d 47f0 	stmdb	sp!, {r4, r5, r6, r7, r8, r9, sl, lr}
@@ -209399,8 +209399,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8063c46:	d8f9      	bhi.n	8063c3c <__lshift+0xc0>
  8063c48:	e7ea      	b.n	8063c20 <__lshift+0xa4>
  8063c4a:	bf00      	nop
- 8063c4c:	0806870c 	.word	0x0806870c
- 8063c50:	0806871d 	.word	0x0806871d
+ 8063c4c:	08068700 	.word	0x08068700
+ 8063c50:	08068711 	.word	0x08068711
 
 08063c54 <__mcmp>:
  8063c54:	4603      	mov	r3, r0
@@ -209538,8 +209538,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8063dae:	3f01      	subs	r7, #1
  8063db0:	e7e6      	b.n	8063d80 <__mdiff+0xf4>
  8063db2:	bf00      	nop
- 8063db4:	0806870c 	.word	0x0806870c
- 8063db8:	0806871d 	.word	0x0806871d
+ 8063db4:	08068700 	.word	0x08068700
+ 8063db8:	08068711 	.word	0x08068711
 
 08063dbc <__d2b>:
  8063dbc:	e92d 43f7 	stmdb	sp!, {r0, r1, r2, r4, r5, r6, r7, r8, r9, lr}
@@ -209605,8 +209605,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8063e5a:	f7ff fd2f 	bl	80638bc <__hi0bits>
  8063e5e:	ebc0 1042 	rsb	r0, r0, r2, lsl #5
  8063e62:	e7e5      	b.n	8063e30 <__d2b+0x74>
- 8063e64:	0806870c 	.word	0x0806870c
- 8063e68:	0806871d 	.word	0x0806871d
+ 8063e64:	08068700 	.word	0x08068700
+ 8063e68:	08068711 	.word	0x08068711
 
 08063e6c <_malloc_usable_size_r>:
  8063e6c:	f851 3c04 	ldr.w	r3, [r1, #-4]
@@ -209892,11 +209892,11 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8064110:	4b04      	ldr	r3, [pc, #16]	@ (8064124 <_svfiprintf_r+0x1f0>)
  8064112:	f7fc fe85 	bl	8060e20 <_printf_i>
  8064116:	e7ed      	b.n	80640f4 <_svfiprintf_r+0x1c0>
- 8064118:	08068776 	.word	0x08068776
- 806411c:	08068780 	.word	0x08068780
+ 8064118:	0806876a 	.word	0x0806876a
+ 806411c:	08068774 	.word	0x08068774
  8064120:	080608e9 	.word	0x080608e9
  8064124:	08063e7d 	.word	0x08063e7d
- 8064128:	0806877c 	.word	0x0806877c
+ 8064128:	08068770 	.word	0x08068770
 
 0806412c <__sfputc_r>:
  806412c:	6893      	ldr	r3, [r2, #8]
@@ -210162,11 +210162,11 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8064394:	4b04      	ldr	r3, [pc, #16]	@ (80643a8 <_vfiprintf_r+0x228>)
  8064396:	f7fc fd43 	bl	8060e20 <_printf_i>
  806439a:	e7e4      	b.n	8064366 <_vfiprintf_r+0x1e6>
- 806439c:	08068776 	.word	0x08068776
- 80643a0:	08068780 	.word	0x08068780
+ 806439c:	0806876a 	.word	0x0806876a
+ 80643a0:	08068774 	.word	0x08068774
  80643a4:	080608e9 	.word	0x080608e9
  80643a8:	0806415b 	.word	0x0806415b
- 80643ac:	0806877c 	.word	0x0806877c
+ 80643ac:	08068770 	.word	0x08068770
 
 080643b0 <clearerr>:
  80643b0:	4b10      	ldr	r3, [pc, #64]	@ (80643f4 <clearerr+0x44>)
@@ -210529,7 +210529,7 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80646e4:	f000 b968 	b.w	80649b8 <nan>
  80646e8:	00000000 	.word	0x00000000
  80646ec:	fff00000 	.word	0xfff00000
- 80646f0:	080686a6 	.word	0x080686a6
+ 80646f0:	0806869a 	.word	0x0806869a
 
 080646f4 <pow>:
  80646f4:	b5f8      	push	{r3, r4, r5, r6, r7, lr}
@@ -210708,7 +210708,7 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  80648e4:	e8bd 4008 	ldmia.w	sp!, {r3, lr}
  80648e8:	f000 b878 	b.w	80649dc <nanf>
  80648ec:	ff800000 	.word	0xff800000
- 80648f0:	080686a6 	.word	0x080686a6
+ 80648f0:	0806869a 	.word	0x0806869a
 
 080648f4 <powf>:
  80648f4:	b508      	push	{r3, lr}
@@ -210959,8 +210959,8 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8064b8c:	e7dd      	b.n	8064b4a <__ieee754_sqrt+0x162>
  8064b8e:	bf00      	nop
  8064b90:	7ff00000 	.word	0x7ff00000
- 8064b94:	08068898 	.word	0x08068898
- 8064b98:	08068890 	.word	0x08068890
+ 8064b94:	08068890 	.word	0x08068890
+ 8064b98:	08068888 	.word	0x08068888
 
 08064b9c <__ieee754_sqrtf>:
  8064b9c:	eeb1 0ac0 	vsqrt.f32	s0, s0
@@ -212063,11 +212063,11 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8065794:	43400000 	.word	0x43400000
  8065798:	0003988e 	.word	0x0003988e
  806579c:	000bb679 	.word	0x000bb679
- 80657a0:	080688c0 	.word	0x080688c0
+ 80657a0:	080688b8 	.word	0x080688b8
  80657a4:	3ff00000 	.word	0x3ff00000
  80657a8:	40080000 	.word	0x40080000
- 80657ac:	080688a0 	.word	0x080688a0
- 80657b0:	080688b0 	.word	0x080688b0
+ 80657ac:	08068898 	.word	0x08068898
+ 80657b0:	080688a8 	.word	0x080688a8
  80657b4:	4602      	mov	r2, r0
  80657b6:	460b      	mov	r3, r1
  80657b8:	e9dd 0106 	ldrd	r0, r1, [sp, #24]
@@ -212450,14 +212450,14 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8065c10:	42cff1b5 	.word	0x42cff1b5
  8065c14:	3eb17218 	.word	0x3eb17218
  8065c18:	3f851591 	.word	0x3f851591
- 8065c1c:	080688d8 	.word	0x080688d8
- 8065c20:	080688d0 	.word	0x080688d0
+ 8065c1c:	080688d0 	.word	0x080688d0
+ 8065c20:	080688c8 	.word	0x080688c8
  8065c24:	3331bb4c 	.word	0x3331bb4c
  8065c28:	b5ddea0e 	.word	0xb5ddea0e
  8065c2c:	388ab355 	.word	0x388ab355
  8065c30:	bb360b61 	.word	0xbb360b61
  8065c34:	3e2aaaab 	.word	0x3e2aaaab
- 8065c38:	080688e0 	.word	0x080688e0
+ 8065c38:	080688d8 	.word	0x080688d8
  8065c3c:	3fb8aa3b 	.word	0x3fb8aa3b
  8065c40:	3f317180 	.word	0x3f317180
  8065c44:	3717f7d1 	.word	0x3717f7d1
@@ -212901,18 +212901,18 @@ uint8_t FATFS_LinkDriver(Diskio_drvTypeDef *drv, char *path)
  8066208:	4b800000 	.word	0x4b800000
  806620c:	001cc471 	.word	0x001cc471
  8066210:	005db3d6 	.word	0x005db3d6
- 8066214:	080688f8 	.word	0x080688f8
+ 8066214:	080688f0 	.word	0x080688f0
  8066218:	fffff000 	.word	0xfffff000
  806621c:	3e6c3255 	.word	0x3e6c3255
  8066220:	3e53f142 	.word	0x3e53f142
  8066224:	3e8ba305 	.word	0x3e8ba305
  8066228:	3edb6db7 	.word	0x3edb6db7
  806622c:	3f19999a 	.word	0x3f19999a
- 8066230:	080688e8 	.word	0x080688e8
+ 8066230:	080688e0 	.word	0x080688e0
  8066234:	3f763800 	.word	0x3f763800
  8066238:	3f76384f 	.word	0x3f76384f
  806623c:	369dc3a0 	.word	0x369dc3a0
- 8066240:	080688f0 	.word	0x080688f0
+ 8066240:	080688e8 	.word	0x080688e8
  8066244:	3338aa3c 	.word	0x3338aa3c
  8066248:	43160000 	.word	0x43160000
  806624c:	f1b3 5f7c 	cmp.w	r3, #1056964608	@ 0x3f000000

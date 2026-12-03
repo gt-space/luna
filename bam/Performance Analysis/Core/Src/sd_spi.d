@@ -37,7 +37,7 @@ Core/Src/sd_spi.o: ../Core/Src/sd_spi.c ../Core/Inc/sd_spi.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart_ex.h \
  ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h \
- ../Core/Inc/main.h
+ ../Core/Inc/sddebug.h ../Core/Inc/main.h
 ../Core/Inc/sd_spi.h:
 ../Core/Inc/main.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal.h:
@@ -78,4 +78,5 @@ Core/Src/sd_spi.o: ../Core/Src/sd_spi.c ../Core/Inc/sd_spi.h \
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_uart_ex.h:
 ../Drivers/STM32H5xx_HAL_Driver/Inc/stm32h5xx_hal_exti.h:
+../Core/Inc/sddebug.h:
 ../Core/Inc/main.h:

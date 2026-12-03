@@ -47,7 +47,7 @@ Core/Src/sd_functions.o: ../Core/Src/sd_functions.c \
  /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h \
  ../Core/Inc/sd_diskio_spi.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h \
- ../Core/Inc/sd_spi.h ../Core/Inc/main.h
+ ../Core/Inc/sd_spi.h ../Core/Inc/main.h ../Core/Inc/sddebug.h
 /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/integer.h:
@@ -99,3 +99,4 @@ Core/Src/sd_functions.o: ../Core/Src/sd_functions.c \
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:
 ../Core/Inc/sd_spi.h:
 ../Core/Inc/main.h:
+../Core/Inc/sddebug.h:

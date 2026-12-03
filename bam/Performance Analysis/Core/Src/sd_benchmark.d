@@ -46,7 +46,7 @@ Core/Src/sd_benchmark.o: ../Core/Src/sd_benchmark.c \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
  /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h \
- ../Core/Inc/sd_functions.h
+ ../Core/Inc/sd_functions.h ../Core/Inc/sddebug.h
 ../Core/Inc/sd_benchmark.h:
 /home/spectre/Clones/luna/bam/FATFS/App/fatfs.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
@@ -96,3 +96,4 @@ Core/Src/sd_benchmark.o: ../Core/Src/sd_benchmark.c \
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
 /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h:
 ../Core/Inc/sd_functions.h:
+../Core/Inc/sddebug.h:

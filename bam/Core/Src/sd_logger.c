@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef PERF_ANALYSIS
+#include "main.h"
+#endif
+
 static const char bamFlightHeader[] =
     "time,q0,q1,q2,q3,long,lat,alt,vn,ve,vd,"
     "gb0,gb1,gb2,ab0,ab1,ab2,gsf0,gsf1,gsf2,"
@@ -47,6 +51,11 @@ FRESULT write_state_vector(FIL *file,
   }
 
   static char row[768];
+#ifdef PERF_ANALYSIS
+  static uint32_t format_count;
+  static uint64_t format_total_cycles;
+  uint32_t format_start_cycles = DWT->CYCCNT;
+#endif
   int length = snprintf(row, sizeof row,
       "%lu,%.9g,%.9g,%.9g,%.9g,"
       "%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,"
@@ -75,6 +84,19 @@ FRESULT write_state_vector(FIL *file,
       record->gpsData[0], record->gpsData[1], record->gpsData[2],
       (unsigned)baro_valid, (unsigned)mag_valid, (unsigned)gps_valid,
       (unsigned)launched);
+
+#ifdef PERF_ANALYSIS
+  format_total_cycles += (uint32_t)(DWT->CYCCNT - format_start_cycles);
+  format_count++;
+  if (format_count == 1000U) {
+    float average_cycles = (float)format_total_cycles / 1000.0f;
+    float average_ms = (average_cycles * 1000.0f) / (float)SystemCoreClock;
+    printf("snprintf average over 1000 calls: %.2f cycles, %.4f ms\r\n",
+           average_cycles, average_ms);
+    format_count = 0U;
+    format_total_cycles = 0U;
+  }
+#endif
 
   if (length < 0 || (size_t)length >= sizeof row) {
     return FR_INVALID_PARAMETER;

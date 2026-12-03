@@ -433,7 +433,6 @@ int main(void)
 
    // Reads the WHO_AM_I Register
    readIMUSingleRegister(imuSPI, IMU_WHO_AM_I, &imu_who_am_i);
-
    // Read magnetometer config registers
    uint8_t cfgReg[] = {0, 0, 0};
    lis2mdl_read_multiple_reg(magSPI, MAG_CFG_REG_A, MAG_CFG_REG_C, cfgReg);
@@ -522,7 +521,7 @@ int main(void)
        doubleBuffReco[sendIdx].status = (float32_t) FATFS_MOUNT_ERROR;
      } else {
        FRESULT flightLogOpenResult = sd_open_new_file(
-           &flightLogFile, "0:/bam_flight_logs.csv");
+           &flightLogFile, "0:/data.csv");
        if (flightLogOpenResult != FR_OK) {
          doubleBuffReco[writeIdx].status = (float32_t) FATFS_OPEN_ERROR;
          doubleBuffReco[sendIdx].status = (float32_t) FATFS_OPEN_ERROR;
@@ -565,6 +564,8 @@ int main(void)
    	#ifdef PERF_ANALYSIS
    	volatile uint32_t times[2];
    	volatile uint32_t cycles[2];
+	uint32_t writeStateVectorCount = 0;
+	uint64_t writeStateVectorTotalCycles = 0;
    	#endif
 
   while (1)
@@ -763,9 +764,24 @@ int main(void)
 	      // Write the completed sample while writeIdx still points to it.
 		  if (flightLogOpen) {
 			PERF_START(9);
+			#ifdef PERF_ANALYSIS
+			uint32_t writeStateVectorStartCycles = DWT->CYCCNT;
+			#endif
 			FRESULT flightLogWriteResult = write_state_vector(
 				&flightLogFile, &doubleBuffReco[writeIdx], get_system_time(),
 				launched, baroValid, magValid, gpsValid);
+			#ifdef PERF_ANALYSIS
+			writeStateVectorTotalCycles += (uint32_t)(DWT->CYCCNT - writeStateVectorStartCycles);
+			writeStateVectorCount++;
+			if (writeStateVectorCount == 1000U) {
+				float averageCycles = (float)writeStateVectorTotalCycles / 1000.0f;
+				float averageMs = (averageCycles * 1000.0f) / (float)SystemCoreClock;
+				printf("write_state_vector average over 1000 calls: %.2f cycles, %.4f ms\r\n",
+					   averageCycles, averageMs);
+				writeStateVectorCount = 0;
+				writeStateVectorTotalCycles = 0;
+			}
+			#endif
 			PERF_END(PERF_WRITE_STATE_VECTOR, 9);
 
 			if (flightLogWriteResult != FR_OK) {

@@ -47,7 +47,8 @@ Core/Src/sd_logger.o: ../Core/Src/sd_logger.c ../Core/Inc/sd_logger.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff_gen_drv.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h \
  /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h \
- /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h
+ /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h \
+ ../Core/Inc/sddebug.h
 ../Core/Inc/sd_logger.h:
 ../Core/Inc/comms.h:
 /home/spectre/Clones/luna/bam/Drivers/CMSIS_DSP/Include/arm_math_types.h:
@@ -99,3 +100,4 @@ Core/Src/sd_logger.o: ../Core/Src/sd_logger.c ../Core/Inc/sd_logger.h \
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/diskio.h:
 /home/spectre/Clones/luna/bam/Middlewares/Third_Party/FatFs/src/ff.h:
 /home/spectre/Clones/luna/bam/FATFS/Target/user_diskio.h:
+../Core/Inc/sddebug.h:
