@@ -1,6 +1,0 @@
-../Core/EKF/Src/propogate.c:47:6:compute_qdot	32	static
-../Core/EKF/Src/propogate.c:109:6:compute_lla_dot	56	static
-../Core/EKF/Src/propogate.c:162:6:compute_vdot	96	static
-../Core/EKF/Src/propogate.c:266:6:compute_Pdot	11976	static
-../Core/EKF/Src/propogate.c:366:6:integrate	248	static
-../Core/EKF/Src/propogate.c:450:6:propogate	2040	static

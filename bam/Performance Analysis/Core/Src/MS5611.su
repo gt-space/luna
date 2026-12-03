@@ -1,8 +1,0 @@
-../Core/Src/MS5611.c:25:15:resetBarometer	16	static
-../Core/Src/MS5611.c:47:15:getPROMData	40	static
-../Core/Src/MS5611.c:85:15:initBarometer	40	static
-../Core/Src/MS5611.c:138:15:getCurrTempPressure	72	static
-../Core/Src/MS5611.c:242:15:startPressureConversion	0	static
-../Core/Src/MS5611.c:273:15:startTemperatureConversion	0	static
-../Core/Src/MS5611.c:309:15:calculateTemp	32	static
-../Core/Src/MS5611.c:384:15:calculatePress	56	static

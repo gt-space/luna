@@ -1,0 +1,7 @@
+# Build output directories generated for this project.
+/build/
+/Build/
+/Debug/
+/Release/
+/cmake-build-*/
+'Performance Analysis'

@@ -1,6 +1,0 @@
-../Core/EKF/Src/filter_pressure.c:47:18:filter_P	8	static
-../Core/EKF/Src/filter_pressure.c:68:18:filter_dLogNorm_dH	0	static
-../Core/EKF/Src/filter_pressure.c:96:11:filter_lognormP	0	static
-../Core/EKF/Src/filter_pressure.c:121:11:filter_dP_dH	16	static
-../Core/EKF/Src/filter_pressure.c:137:6:initialize_Hb	24	static
-../Core/EKF/Src/filter_pressure.c:142:6:setHeightOffsetFilter	0	static

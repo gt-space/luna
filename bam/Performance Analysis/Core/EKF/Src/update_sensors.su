@@ -1,4 +1,0 @@
-../Core/EKF/Src/update_sensors.c:36:6:update_GPS	13560	static
-../Core/EKF/Src/update_sensors.c:199:6:update_mag	14208	static
-../Core/EKF/Src/update_sensors.c:346:6:update_baro	11560	static
-../Core/EKF/Src/update_sensors.c:488:6:update_baro_new	7408	static

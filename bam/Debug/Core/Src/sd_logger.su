@@ -1,2 +1,0 @@
-../Core/Src/sd_logger.c:19:9:write_state_vector_header	24	static
-../Core/Src/sd_logger.c:37:9:write_state_vector	376	static

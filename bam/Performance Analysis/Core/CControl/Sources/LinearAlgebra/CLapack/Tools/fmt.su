@@ -1,5 +1,0 @@
-../Core/CControl/Sources/LinearAlgebra/CLapack/Tools/fmt.c:348:13:f_list	40	static
-../Core/CControl/Sources/LinearAlgebra/CLapack/Tools/fmt.c:373:1:pars_f	8	static
-../Core/CControl/Sources/LinearAlgebra/CLapack/Tools/fmt.c:423:9:do_fio	48	static
-../Core/CControl/Sources/LinearAlgebra/CLapack/Tools/fmt.c:517:1:en_fio	24	static
-../Core/CControl/Sources/LinearAlgebra/CLapack/Tools/fmt.c:523:1:fmt_bg	8	static

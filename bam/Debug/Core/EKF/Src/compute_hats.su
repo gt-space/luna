@@ -1,3 +1,0 @@
-../Core/EKF/Src/compute_hats.c:4:6:compute_wn	112	static
-../Core/EKF/Src/compute_hats.c:31:6:compute_what	200	static
-../Core/EKF/Src/compute_hats.c:89:6:compute_ahat	104	static
