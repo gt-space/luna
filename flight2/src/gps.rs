@@ -220,13 +220,8 @@ impl RecoConnection {
         match self {
             Self::Spi(driver) => driver.send_gps_data_and_receive_reco(gps_body).map(Some),
             Self::Bam(driver) => {
-                // UDP send and receive are independent; a delayed reply must
-                // not block the worker or be discarded if sending fails.
-                if let Err(e) = driver.send_gps_data(gps_body) {
-                    if std::env::var("RECO_DEBUG").is_ok() {
-                        eprintln!("Error sending GPS data to BAM: {e}");
-                    }
-                }
+                // BAM streams telemetry independently. Only queued control
+                // messages should transmit on its UDP socket.
                 let mut latest = None;
                 for _ in 0..32 {
                     match driver.try_receive_data() {
@@ -667,17 +662,19 @@ fn gps_worker_loop(
                             // controlled by
                             // PRINT_RECV_FROM_RECO.
                             if print_recv_from_reco {
-                                println!(
-                    "[RECO {}] SENT gps: lat={:.6}, lon={:.6}, alt={:.2}, vn={:.2}, ve={:.2}, vd={:.2}, valid={}",
-                    name,
-                    gps_body.latitude,
-                    gps_body.longitude,
-                    gps_body.altitude,
-                    gps_body.velocity_north,
-                    gps_body.velocity_east,
-                    gps_body.velocity_down,
-                    gps_body.valid,
-                  );
+                                if !bam {
+                                    println!(
+                                        "[RECO {}] SENT gps: lat={:.6}, lon={:.6}, alt={:.2}, vn={:.2}, ve={:.2}, vd={:.2}, valid={}",
+                                        name,
+                                        gps_body.latitude,
+                                        gps_body.longitude,
+                                        gps_body.altitude,
+                                        gps_body.velocity_north,
+                                        gps_body.velocity_east,
+                                        gps_body.velocity_down,
+                                        gps_body.valid,
+                                    );
+                                }
                                 println!("[RECO {}] RECV state: {:#?}", name, state);
                             }
                             reco_states[index] = Some(state);
