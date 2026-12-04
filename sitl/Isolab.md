@@ -203,6 +203,7 @@ Current checks:
 - `radio-survives-disconnect`
 - `vespula-radio-forwarding`
 - `radio-without-sam`
+- `servo-disconnect`
 
 The VM wrapper captures harness stdout/stderr and rethrows failures with the
 full harness output so the top-level Nix failure is easier to interpret.
@@ -222,6 +223,7 @@ nix build .#checks.x86_64-linux.isolab.default-source-umbilical -L
 nix build .#checks.x86_64-linux.isolab.radio-survives-disconnect -L
 nix build .#checks.x86_64-linux.isolab.vespula-radio-forwarding -L
 nix build .#checks.x86_64-linux.isolab.radio-without-sam -L
+nix build .#checks.x86_64-linux.isolab.servo-disconnect -L
 ```
 
 More broadly:

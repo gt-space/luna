@@ -23,6 +23,7 @@
         radio-survives-disconnect = mkRunApp "radio-survives-disconnect" "radio-survives-disconnect";
         vespula-radio-forwarding = mkRunApp "vespula-radio-forwarding" "vespula-radio-forwarding";
         radio-without-sam = mkRunApp "radio-without-sam" "radio-without-sam";
+        servo-disconnect = mkRunApp "servo-disconnect" "servo-disconnect";
       };
     };
 
@@ -86,6 +87,7 @@
         radio-survives-disconnect = mkVmCheck "radio-survives-disconnect";
         vespula-radio-forwarding = mkVmCheck "vespula-radio-forwarding";
         radio-without-sam = mkVmCheck "radio-without-sam";
+        servo-disconnect = mkVmCheck "servo-disconnect";
       };
     };
 
