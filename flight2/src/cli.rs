@@ -52,7 +52,6 @@ impl WorkerConfig {
             match command {
                 SensorCommands::Desktop => {
                     plan.desktop_mode = true;
-                    plan.gps_reco_enabled = false;
                     plan.imu_enabled = false;
                     plan.magnetometer_enabled = false;
                     plan.barometer_enabled = false;
@@ -64,6 +63,7 @@ impl WorkerConfig {
             }
         }
         plan.bam_mode = bam_mode;
+        plan.gps_reco_enabled &= !plan.desktop_mode || bam_mode;
 
         plan
     }
@@ -200,6 +200,33 @@ mod tests {
         assert!(!config.worker_config.magnetometer_enabled());
         assert!(!config.worker_config.barometer_enabled());
         assert!(!config.worker_config.mag_bar_enabled());
+    }
+
+    #[test]
+    fn desktop_bam_enables_reco() {
+        let config =
+            RuntimeConfig::from_args(Args::parse_from(["flight-computer", "desktop", "--bam"]));
+        let plan = config.worker_config;
+
+        assert!(plan.desktop_mode());
+        assert!(plan.bam_mode());
+        assert!(plan.gps_reco_enabled());
+        assert!(!plan.imu_enabled());
+        assert!(!plan.mag_bar_enabled());
+    }
+
+    #[test]
+    fn desktop_bam_respects_explicit_gps_reco_disable() {
+        for commands in [
+            ["desktop", "disable-gps-reco"],
+            ["disable-gps-reco", "desktop"],
+        ] {
+            let config = RuntimeConfig::from_args(Args::parse_from(
+                ["flight-computer", "--bam"].into_iter().chain(commands),
+            ));
+
+            assert!(!config.worker_config.gps_reco_enabled());
+        }
     }
 
     #[test]

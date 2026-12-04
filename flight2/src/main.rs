@@ -718,8 +718,9 @@ fn start_gps_worker(
         return None;
     }
 
+    let i2c_bus = (!plan.desktop_mode()).then_some(1);
     match gps::GpsManager::spawn(
-        1,
+        i2c_bus,
         None,
         vehicle_state_receiver,
         file_logger_sender,
@@ -727,9 +728,11 @@ fn start_gps_worker(
         plan.bam_mode(),
     ) {
         Ok(handle) => {
-            println!("GPS worker started successfully on I2C bus 1.");
-            if print_gps {
-                println!("GPS data printing enabled (rate: ~1Hz)");
+            if let Some(bus) = i2c_bus {
+                println!("GPS worker started successfully on I2C bus {bus}.");
+                if print_gps {
+                    println!("GPS data printing enabled (rate: ~1Hz)");
+                }
             }
             Some(handle)
         }
@@ -815,19 +818,20 @@ fn start_runtime_workers(
     file_logger_sender: Option<mpsc::SyncSender<TimestampedVehicleState>>,
     print_gps: bool,
 ) -> WorkerHandles {
+    let gps_handle = start_gps_worker(plan, vehicle_state_receiver, file_logger_sender, print_gps);
     if plan.desktop_mode() {
         println!(
-      "Desktop mode enabled. Skipping GPS/RECO, magnetometer, barometer, IMU, and ADC worker startup."
-    );
+            "Desktop mode enabled. Skipping local GPS, magnetometer, barometer, IMU, and ADC."
+        );
         return WorkerHandles {
-            gps_handle: None,
+            gps_handle,
             mag_bar_handle: None,
             imu_adc_handle: None,
         };
     }
 
     WorkerHandles {
-        gps_handle: start_gps_worker(plan, vehicle_state_receiver, file_logger_sender, print_gps),
+        gps_handle,
         mag_bar_handle: start_mag_bar_worker(plan),
         imu_adc_handle: start_imu_adc_worker(plan),
     }

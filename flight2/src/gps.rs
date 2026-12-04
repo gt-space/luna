@@ -295,12 +295,13 @@ impl GpsManager {
     /// Spawn a background worker thread that talks to the GPS over I2C and
     /// publishes samples into a mailbox.
     /// `bam` selects one UDP MCU instead of the normal three SPI MCUs.
+    /// Pass `None` for `i2c_bus` to run RECO without a local GPS reader.
     ///
     /// `vehicle_state_receiver` is used to receive vehicle state updates for
     /// logging. `file_logger_sender` is the sender for logging vehicle state at
     /// 200Hz. `print_gps` enables printing GPS data to terminal at ~1Hz.
     pub fn spawn(
-        i2c_bus: u8,
+        i2c_bus: Option<u8>,
         address: Option<u16>,
         vehicle_state_receiver: mpsc::Receiver<VehicleState>,
         file_logger_sender: Option<mpsc::SyncSender<TimestampedVehicleState>>,
@@ -317,7 +318,7 @@ impl GpsManager {
         let (reco_control_sender, reco_control_receiver) = mpsc::channel::<RecoControlMessage>();
 
         // Spawn dedicated GPS reader thread (20Hz, I2C only).
-        {
+        if let Some(i2c_bus) = i2c_bus {
             let running_for_gps = running.clone();
             let gps_state_for_gps = shared_gps_state.clone();
             thread::spawn(move || {
