@@ -29,7 +29,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
   npmDeps = fetchNpmDeps {
     name = "${finalAttrs.pname}-${finalAttrs.version}-npm-deps";
     inherit (finalAttrs) src;
-    hash = "sha256-Vq1IklntsB0TF5NEzeflpuJIskS5KwCOXLGX0+Uk0tw=";
+    hash = "sha256-nwmgkexI+G1+xLi3eQlqMJnEZ0dUWaUnht6Jy/13KWM=";
+    # hash = lib.fakeHash;
   };
 
   nativeBuildInputs =
