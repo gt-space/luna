@@ -1,14 +1,14 @@
 use std::{cmp::Ordering, future::Future, path::Path, sync::Arc};
 
 use anyhow::anyhow;
-use common::comm::{NodeMapping, VehicleState};
+use common::comm::NodeMapping;
 use include_dir::{include_dir, Dir};
 use jeflog::warn;
 use rusqlite::Connection as SqlConnection;
 use tokio::sync::Mutex;
 
 use super::Shared;
-use crate::server::telemetry::TelemetrySource;
+use crate::server::telemetry::{QueuedSnapshot, TelemetrySource};
 
 // include_dir is a separate library which evidently accesses files relative to
 // the project root, while include_str is a standard library macro which
@@ -19,14 +19,15 @@ const BOOTSTRAP_QUERY: &str = include_str!("../migrations/bootstrap.sql");
 /// Maximum number of snapshots committed to the database in one transaction.
 const SNAPSHOT_BATCH_LIMIT: usize = 500;
 
-/// Inserts a batch of vehicle states in a single transaction.
+/// Inserts a batch of vehicle states, with their receipt times, in a single
+/// transaction.
 ///
 /// States that fail to serialize are skipped with a warning; any SQL error
 /// rolls back the whole batch.
 fn insert_snapshot_batch(
     connection: &mut SqlConnection,
     query: &str,
-    batch: &[VehicleState],
+    batch: &[QueuedSnapshot],
 ) -> rusqlite::Result<()> {
     let mut buffer = [0_u8; 10_000];
     let transaction = connection.transaction()?;
@@ -34,10 +35,10 @@ fn insert_snapshot_batch(
     {
         let mut statement = transaction.prepare_cached(query)?;
 
-        for vehicle_state in batch {
-            match postcard::to_slice(vehicle_state, &mut buffer) {
+        for snapshot in batch {
+            match postcard::to_slice(&snapshot.state, &mut buffer) {
                 Ok(serialized) => {
-                    statement.execute([&*serialized])?;
+                    statement.execute(rusqlite::params![&*serialized, snapshot.recorded_at])?;
                 }
                 Err(error) => {
                     warn!("Failed to serialize vehicle state into Postcard: {error}");
@@ -179,7 +180,7 @@ impl Database {
                 return;
             };
             let query = format!(
-                "INSERT INTO {} (vehicle_state) VALUES (?1)",
+                "INSERT INTO {} (vehicle_state, recorded_at) VALUES (?1, ?2)",
                 source.snapshot_table()
             );
             let mut batch = Vec::with_capacity(SNAPSHOT_BATCH_LIMIT);
@@ -189,29 +190,23 @@ impl Database {
             // the per-commit disk sync cost is paid once per batch instead of
             // once per snapshot.
             while snapshots.recv_many(&mut batch, SNAPSHOT_BATCH_LIMIT).await > 0 {
+                let states = std::mem::take(&mut batch);
                 let mut connection = connection.clone().lock_owned().await;
                 let query = query.clone();
 
                 // SQLite calls block (including the disk sync on commit), so
                 // they run on Tokio's blocking pool rather than an async
                 // worker thread.
-                let result = tokio::task::spawn_blocking(move || {
-                    let result = insert_snapshot_batch(&mut connection, &query, &batch);
-                    batch.clear();
-                    (batch, result)
+                match tokio::task::spawn_blocking(move || {
+                    insert_snapshot_batch(&mut connection, &query, &states)
                 })
-                .await;
-
-                match result {
-                    Ok((returned_batch, Ok(()))) => batch = returned_batch,
-                    Ok((returned_batch, Err(error))) => {
-                        warn!("Failed to insert vehicle state batch into database: {error}");
-                        batch = returned_batch;
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        warn!("Failed to insert vehicle state batch into database: {error}")
                     }
-                    Err(error) => {
-                        warn!("Snapshot logging batch task failed: {error}");
-                        batch = Vec::with_capacity(SNAPSHOT_BATCH_LIMIT);
-                    }
+                    Err(error) => warn!("Snapshot logging batch task failed: {error}"),
                 }
             }
         }
@@ -274,8 +269,14 @@ mod tests {
             .lock()
             .await
             .execute_batch(
-                "CREATE TABLE VehicleSnapshots (vehicle_state BLOB NOT NULL);
-             CREATE TABLE RadioTelemetry (vehicle_state BLOB NOT NULL);",
+                "CREATE TABLE VehicleSnapshots (
+                   vehicle_state BLOB NOT NULL,
+                   recorded_at REAL NOT NULL
+                 );
+                 CREATE TABLE RadioTelemetry (
+                   vehicle_state BLOB NOT NULL,
+                   recorded_at REAL NOT NULL
+                 );",
             )
             .unwrap();
         let sources = [TelemetrySource::Umbilical, TelemetrySource::Radio];
@@ -332,20 +333,38 @@ mod tests {
         for (index, source) in sources.iter().enumerate() {
             let mut statement = connection
                 .prepare(&format!(
-                    "SELECT vehicle_state FROM {} ORDER BY rowid",
+                    "SELECT vehicle_state, recorded_at FROM {} ORDER BY rowid",
                     source.snapshot_table(),
                 ))
                 .unwrap();
-            let ids: Vec<_> = statement
-                .query_map([], |row| row.get::<_, Vec<u8>>(0))
+            let rows: Vec<_> = statement
+                .query_map([], |row| {
+                    Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, f64>(1)?))
+                })
                 .unwrap()
                 .map(|row| {
-                    let state: VehicleState = postcard::from_bytes(&row.unwrap()).unwrap();
-                    state.sensor_readings["sequence_id"].value as u64
+                    let (bytes, recorded_at) = row.unwrap();
+                    let state: VehicleState = postcard::from_bytes(&bytes).unwrap();
+                    (
+                        state.sensor_readings["sequence_id"].value as u64,
+                        recorded_at,
+                    )
                 })
                 .collect();
+            let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
             let offset = index as u64 * 1000;
             assert_eq!(ids, (1..=100).map(|id| id + offset).collect::<Vec<_>>());
+
+            // Timestamps must reflect when each sample was received (~10 ms
+            // apart), not when it was written. Without receipt timestamps,
+            // samples queued during the stall share near-identical times.
+            let times: Vec<_> = rows.iter().map(|(_, recorded_at)| *recorded_at).collect();
+            assert!(times.windows(2).all(|pair| pair[0] <= pair[1]));
+            assert!(
+                times[19] - times[0] >= 0.15,
+                "first 20 samples span {:.3} s, expected ~0.19 s",
+                times[19] - times[0]
+            );
         }
     }
 

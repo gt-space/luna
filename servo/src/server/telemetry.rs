@@ -5,6 +5,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex as StdMutex,
     },
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use common::comm::{
@@ -19,6 +20,18 @@ use tokio::{
 /// Number of snapshots that can wait to be logged before new ones are
 /// dropped (~30 seconds of umbilical telemetry at 100 Hz).
 pub(super) const SNAPSHOT_QUEUE_CAPACITY: usize = 3_000;
+
+/// A vehicle state waiting to be logged, stamped with when Servo received it.
+///
+/// The timestamp is taken on receipt rather than when the row is written, so
+/// queueing or batching delays do not shift the recorded time.
+#[derive(Clone, Debug)]
+pub(crate) struct QueuedSnapshot {
+    /// Receipt time in Unix seconds, matching the `recorded_at` column.
+    pub recorded_at: f64,
+    /// The received vehicle state.
+    pub state: VehicleState,
+}
 
 /// Distinguishes the two telemetry paths Servo can ingest from flight.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -72,8 +85,8 @@ impl Display for TelemetrySource {
 /// Shared live state for one telemetry source.
 #[derive(Clone, Debug)]
 pub struct LiveTelemetry {
-    pub(crate) snapshot_sender: mpsc::Sender<VehicleState>,
-    pub(crate) snapshot_receiver: Arc<StdMutex<Option<mpsc::Receiver<VehicleState>>>>,
+    pub(crate) snapshot_sender: mpsc::Sender<QueuedSnapshot>,
+    pub(crate) snapshot_receiver: Arc<StdMutex<Option<mpsc::Receiver<QueuedSnapshot>>>>,
     pub(crate) logging_dropped_snapshots: Arc<AtomicU64>,
     /// The most recent decoded `VehicleState` for this telemetry source.
     pub vehicle: Arc<(Mutex<VehicleState>, Notify)>,
@@ -181,6 +194,10 @@ pub async fn update_live_telemetry(
     state: VehicleState,
     packet_size: usize,
 ) {
+    let recorded_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
     let mut last_state_lock = telemetry.last_vehicle_state.0.lock().await;
     let mut rolling_lock = telemetry.rolling_duration.0.lock().await;
     let mut packet_size_lock = telemetry.packet_size.0.lock().await;
@@ -206,7 +223,8 @@ pub async fn update_live_telemetry(
     telemetry.vehicle.1.notify_waiters();
     // Drops are counted rather than printed: warnings written here draw over
     // the TUI. The count is reported by `/data/telemetry-stats`.
-    if telemetry.snapshot_sender.try_send(state).is_err() {
+    let snapshot = QueuedSnapshot { recorded_at, state };
+    if telemetry.snapshot_sender.try_send(snapshot).is_err() {
         telemetry
             .logging_dropped_snapshots
             .fetch_add(1, Ordering::Relaxed);
@@ -247,7 +265,7 @@ mod tests {
         let mut snapshots = telemetry.snapshot_receiver.lock().unwrap().take().unwrap();
         for id in 0..SNAPSHOT_QUEUE_CAPACITY {
             assert_eq!(
-                snapshots.try_recv().unwrap().abort_stage.name,
+                snapshots.try_recv().unwrap().state.abort_stage.name,
                 id.to_string()
             );
         }
