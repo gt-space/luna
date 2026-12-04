@@ -8,13 +8,47 @@ use rusqlite::Connection as SqlConnection;
 use tokio::sync::Mutex;
 
 use super::Shared;
-use crate::server::telemetry::TelemetrySource;
+use crate::server::telemetry::{QueuedSnapshot, TelemetrySource};
 
 // include_dir is a separate library which evidently accesses files relative to
 // the project root, while include_str is a standard library macro which
 // accesses relative to the current file. why the difference? who knows.
 const MIGRATIONS: Dir = include_dir!("./servo/src/migrations");
 const BOOTSTRAP_QUERY: &str = include_str!("../migrations/bootstrap.sql");
+
+/// Maximum number of snapshots committed to the database in one transaction.
+const SNAPSHOT_BATCH_LIMIT: usize = 500;
+
+/// Inserts a batch of vehicle states, with their receipt times, in a single
+/// transaction.
+///
+/// States that fail to serialize are skipped with a warning; any SQL error
+/// rolls back the whole batch.
+fn insert_snapshot_batch(
+    connection: &mut SqlConnection,
+    query: &str,
+    batch: &[QueuedSnapshot],
+) -> rusqlite::Result<()> {
+    let mut buffer = [0_u8; 10_000];
+    let transaction = connection.transaction()?;
+
+    {
+        let mut statement = transaction.prepare_cached(query)?;
+
+        for snapshot in batch {
+            match postcard::to_slice(&snapshot.state, &mut buffer) {
+                Ok(serialized) => {
+                    statement.execute(rusqlite::params![&*serialized, snapshot.recorded_at])?;
+                }
+                Err(error) => {
+                    warn!("Failed to serialize vehicle state into Postcard: {error}");
+                }
+            }
+        }
+    }
+
+    transaction.commit()
+}
 
 /// A convenience type representing a `rusqlite::Connection` that may be passed
 /// to multiple async contexts at once.
@@ -28,8 +62,21 @@ pub struct Database {
 impl Database {
     /// Opens a new `Database` at the path, enclosing a raw SQL connection.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
+        let connection = SqlConnection::open(path)?;
+
+        // WAL mode makes each commit much cheaper than the default rollback
+        // journal and lets readers (e.g. exports) run alongside the logger.
+        // FULL sync keeps the same power-loss durability as before: a commit
+        // is only reported once it is safely on disk.
+        let journal_mode: String =
+            connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        if !journal_mode.eq_ignore_ascii_case("wal") {
+            warn!("Failed to enable WAL mode; SQLite journal mode is {journal_mode}");
+        }
+        connection.pragma_update(None, "synchronous", "FULL")?;
+
         Ok(Database {
-            connection: Arc::new(Mutex::new(SqlConnection::open(path)?)),
+            connection: Arc::new(Mutex::new(connection)),
         })
     }
 
@@ -118,32 +165,49 @@ impl Database {
         shared: &Shared,
         source: TelemetrySource,
     ) -> impl Future<Output = ()> {
-        let telemetry = shared.telemetry.get(source).clone();
+        let snapshots = shared
+            .telemetry
+            .get(source)
+            .snapshot_receiver
+            .lock()
+            .unwrap()
+            .take();
         let connection = self.connection.clone();
 
         async move {
-            let mut buffer = [0_u8; 10_000];
+            let Some(mut snapshots) = snapshots else {
+                warn!("Snapshot logger already started for {source}");
+                return;
+            };
+            let query = format!(
+                "INSERT INTO {} (vehicle_state, recorded_at) VALUES (?1, ?2)",
+                source.snapshot_table()
+            );
+            let mut batch = Vec::with_capacity(SNAPSHOT_BATCH_LIMIT);
 
-            loop {
-                telemetry.vehicle.1.notified().await;
-                let vehicle_state = telemetry.vehicle.0.lock().await.clone();
+            // Waits for at least one snapshot, then takes everything already
+            // queued (up to the limit) and commits it as one transaction, so
+            // the per-commit disk sync cost is paid once per batch instead of
+            // once per snapshot.
+            while snapshots.recv_many(&mut batch, SNAPSHOT_BATCH_LIMIT).await > 0 {
+                let states = std::mem::take(&mut batch);
+                let mut connection = connection.clone().lock_owned().await;
+                let query = query.clone();
 
-                match postcard::to_slice(&vehicle_state, &mut buffer) {
-                    Ok(serialized) => {
-                        let query = format!(
-                            "INSERT INTO {} (vehicle_state) VALUES (?1)",
-                            source.snapshot_table()
-                        );
-                        let query_result = connection.lock().await.execute(&query, [&*serialized]);
-
-                        if let Err(error) = query_result {
-                            warn!("Failed to insert vehicle state into database: {error}");
-                        }
+                // SQLite calls block (including the disk sync on commit), so
+                // they run on Tokio's blocking pool rather than an async
+                // worker thread.
+                match tokio::task::spawn_blocking(move || {
+                    insert_snapshot_batch(&mut connection, &query, &states)
+                })
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        warn!("Failed to insert vehicle state batch into database: {error}")
                     }
-                    Err(error) => {
-                        warn!("Failed to serialize vehicle state into Postcard: {error}");
-                    }
-                };
+                    Err(error) => warn!("Snapshot logging batch task failed: {error}"),
+                }
             }
         }
     }
@@ -184,5 +248,173 @@ impl Database {
         })?;
         let mappings = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(mappings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::atomic::Ordering, time::Duration};
+
+    use common::comm::{sam::Unit, Measurement, VehicleState};
+    use tokio::time::{sleep_until, timeout, Instant};
+
+    use super::*;
+    use crate::server::{telemetry::update_live_telemetry, Server};
+
+    async fn persist_numbered_snapshots(stall_database: bool) {
+        let server = Server::new(None).unwrap();
+        let database = server.shared.database.clone();
+        database
+            .connection
+            .lock()
+            .await
+            .execute_batch(
+                "CREATE TABLE VehicleSnapshots (
+                   vehicle_state BLOB NOT NULL,
+                   recorded_at REAL NOT NULL
+                 );
+                 CREATE TABLE RadioTelemetry (
+                   vehicle_state BLOB NOT NULL,
+                   recorded_at REAL NOT NULL
+                 );",
+            )
+            .unwrap();
+        let sources = [TelemetrySource::Umbilical, TelemetrySource::Radio];
+        let loggers: Vec<_> = sources
+            .iter()
+            .map(|&source| tokio::spawn(database.log_vehicle_state(&server.shared, source)))
+            .collect();
+        let mut stalled = if stall_database {
+            Some(database.connection.lock().await)
+        } else {
+            None
+        };
+
+        let start = Instant::now();
+        for id in 1..=100 {
+            sleep_until(start + Duration::from_millis(id * 10)).await;
+            for (index, source) in sources.iter().enumerate() {
+                let mut state = VehicleState::new();
+                state.sensor_readings.insert(
+                    "sequence_id".into(),
+                    Measurement {
+                        value: (id + index as u64 * 1000) as f64,
+                        unit: Unit::Unknown,
+                    },
+                );
+                update_live_telemetry(server.shared.telemetry.get(*source), state, 128).await;
+            }
+            if id == 20 {
+                drop(stalled.take());
+            }
+        }
+
+        for source in sources {
+            assert_eq!(
+                server
+                    .shared
+                    .telemetry
+                    .get(source)
+                    .logging_dropped_snapshots
+                    .load(Ordering::Relaxed),
+                0
+            );
+        }
+        drop(server);
+        timeout(Duration::from_secs(5), async {
+            for logger in loggers {
+                logger.await.unwrap();
+            }
+        })
+        .await
+        .expect("loggers must drain and stop when producers close");
+
+        let connection = database.connection.lock().await;
+        for (index, source) in sources.iter().enumerate() {
+            let mut statement = connection
+                .prepare(&format!(
+                    "SELECT vehicle_state, recorded_at FROM {} ORDER BY rowid",
+                    source.snapshot_table(),
+                ))
+                .unwrap();
+            let rows: Vec<_> = statement
+                .query_map([], |row| {
+                    Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, f64>(1)?))
+                })
+                .unwrap()
+                .map(|row| {
+                    let (bytes, recorded_at) = row.unwrap();
+                    let state: VehicleState = postcard::from_bytes(&bytes).unwrap();
+                    (
+                        state.sensor_readings["sequence_id"].value as u64,
+                        recorded_at,
+                    )
+                })
+                .collect();
+            let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
+            let offset = index as u64 * 1000;
+            assert_eq!(ids, (1..=100).map(|id| id + offset).collect::<Vec<_>>());
+
+            // Timestamps must reflect when each sample was received (~10 ms
+            // apart), not when it was written. Without receipt timestamps,
+            // samples queued during the stall share near-identical times.
+            let times: Vec<_> = rows.iter().map(|(_, recorded_at)| *recorded_at).collect();
+            assert!(times.windows(2).all(|pair| pair[0] <= pair[1]));
+            assert!(
+                times[19] - times[0] >= 0.15,
+                "first 20 samples span {:.3} s, expected ~0.19 s",
+                times[19] - times[0]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshot_logging_preserves_numbered_states_at_100_hz() {
+        persist_numbered_snapshots(false).await;
+    }
+
+    #[tokio::test]
+    async fn snapshot_logging_preserves_states_across_200_ms_database_stall() {
+        persist_numbered_snapshots(true).await;
+    }
+
+    #[tokio::test]
+    async fn cancelled_logger_closes_channel_and_live_updates_continue() {
+        let server = Server::new(None).unwrap();
+        let telemetry = server.shared.telemetry.get(TelemetrySource::Umbilical);
+        let logger = tokio::spawn(
+            server
+                .shared
+                .database
+                .log_vehicle_state(&server.shared, TelemetrySource::Umbilical),
+        );
+        tokio::task::yield_now().await;
+        logger.abort();
+        assert!(logger.await.unwrap_err().is_cancelled());
+        assert!(telemetry.snapshot_sender.is_closed());
+        update_live_telemetry(telemetry, VehicleState::new(), 128).await;
+        assert_eq!(
+            telemetry.logging_dropped_snapshots.load(Ordering::Relaxed),
+            1
+        );
+        assert_eq!(*telemetry.packet_size.0.lock().await, Some(128));
+    }
+
+    #[test]
+    fn dropping_unpolled_logger_closes_channel() {
+        let server = Server::new(None).unwrap();
+        drop(
+            server
+                .shared
+                .database
+                .log_vehicle_state(&server.shared, TelemetrySource::Umbilical),
+        );
+        assert!(server
+            .shared
+            .telemetry
+            .umbilical
+            .snapshot_sender
+            .is_closed());
+        assert!(!server.shared.telemetry.radio.snapshot_sender.is_closed());
     }
 }
