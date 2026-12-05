@@ -807,9 +807,9 @@ int main(void)
 	      llaBuff[0] = gpsHandler->longitude;
 	      llaBuff[1] = gpsHandler->latitude;
 	      llaBuff[2] = gpsHandler->altitude;
-	      doubleBuffReco[writeIdx].gpsData[0] = gpsHandler->longitude;
-	      doubleBuffReco[writeIdx].gpsData[1] = gpsHandler->latitude;
-	      doubleBuffReco[writeIdx].gpsData[2] = gpsHandler->altitude;
+	      doubleBuffReco[writeIdx].magData[0] = gpsHandler->longitude;
+	      doubleBuffReco[writeIdx].magData[1] = gpsHandler->latitude;
+	      doubleBuffReco[writeIdx].magData[2] = gpsHandler->altitude;
 
 	      // Initialize the measurement matrices
 	      arm_mat_init_f32(&aMeas, 3, 1, doubleBuffReco[writeIdx].linAccel);
