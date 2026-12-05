@@ -195,7 +195,6 @@ static volatile bool rxDmaActive = false;
 static volatile uint32_t uartRxErrorCount = 0U;
 static volatile uint32_t uartTxErrorCount = 0U;
 static reco_message_t uartTxBuffer;
-static const uint8_t RECO_FRAME_MAGIC[3] = {0xA5, 0x5A, 0xC3};
 static fc_message_t fcMessageWork;
 static fc_message_t latestFcMessage;
 
@@ -936,8 +935,6 @@ int main(void)
 		  if (atomic_load(&txBusy) == 0U) {
 		      atomic_store(&txBusy, 1U);
 		      memcpy(&uartTxBuffer, &doubleBuffReco[sendIdx], sizeof(uartTxBuffer));
-		      // Sync marker: laptop finds frame boundaries in the ETH stream by this (BAM_FRAME_MAGIC in firmware/reco)
-		      memcpy(uartTxBuffer.padding, RECO_FRAME_MAGIC, sizeof(uartTxBuffer.padding));
 		      if (HAL_UART_Transmit_DMA(
 		              &huart5,
 		              (uint8_t *)&uartTxBuffer,
