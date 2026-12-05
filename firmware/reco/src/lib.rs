@@ -91,34 +91,6 @@ pub struct RecoDriver {
 /// BAM Reco driver structure
 pub struct BAMRecoDriver {
     socket: UdpSocket,
-    /// Bytes received but not yet framed. The CH9121 cuts the UART stream
-    /// into datagrams wherever it likes, so frames can span datagrams.
-    rx: Vec<u8>,
-}
-
-/// BAM writes this into the last 3 (padding) bytes of every reco_message_t.
-/// Must match RECO_FRAME_MAGIC in bam/Core/Src/main.c.
-pub const BAM_FRAME_MAGIC: [u8; 3] = [0xA5, 0x5A, 0xC3];
-
-/// Pops the first complete frame (192 bytes ending in BAM_FRAME_MAGIC) off
-/// `rx`, discarding any bytes before it. Leftover partial frames stay buffered.
-fn pop_bam_frame(rx: &mut Vec<u8>) -> Option<[u8; TOTAL_TRANSFER_SIZE]> {
-    let start = rx
-        .windows(TOTAL_TRANSFER_SIZE)
-        .position(|w| w[TOTAL_TRANSFER_SIZE - 3..] == BAM_FRAME_MAGIC);
-    match start {
-        Some(i) => {
-            let frame = rx[i..i + TOTAL_TRANSFER_SIZE].try_into().unwrap();
-            rx.drain(..i + TOTAL_TRANSFER_SIZE);
-            Some(frame)
-        }
-        None => {
-            // Keep only the tail that could still become a frame.
-            let keep = rx.len().min(TOTAL_TRANSFER_SIZE - 1);
-            rx.drain(..rx.len() - keep);
-            None
-        }
-    }
 }
 
 /// GPS data structure for opcode 0xF2
@@ -878,7 +850,7 @@ impl BAMRecoDriver {
         let socket = UdpSocket::bind(bind_addr).map_err(RecoError::Transport)?;
         socket.connect(peer_addr).map_err(RecoError::Transport)?;
         socket.set_nonblocking(true).map_err(RecoError::Transport)?;
-        Ok(Self { socket, rx: Vec::new() })
+        Ok(Self { socket })
     }
 
     /// Creates the driver using the deployment constants above.
@@ -996,20 +968,16 @@ impl BAMRecoDriver {
         self.send_payload(opcode::INITIAL_COVARIANCE_MATRIX, Some(p))
     }
 
-    /// Try to read one telemetry frame (non-blocking).
-    /// Datagram boundaries are ignored; frames are found by BAM_FRAME_MAGIC.
-    /// If no complete frame is queued, it'll return Ok(None)
+    /// Try to read one telemetry datagram (non-blocking)
+    /// If no data is queued, it'll return Ok(None)
     pub fn try_receive_data(&mut self) -> Result<Option<RecoBody>, RecoError> {
-        loop {
-            if let Some(frame) = pop_bam_frame(&mut self.rx) {
-                return Self::parse_reco_response(&frame).map(Some);
-            }
-            let mut dgram = [0u8; 1500];
-            match self.socket.recv(&mut dgram) {
-                Ok(size) => self.rx.extend_from_slice(&dgram[..size]),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
-                Err(e) => return Err(RecoError::Transport(e)),
-            }
+        // One extra byte is used for detecting oversized datagrams
+        // Otherwise truncated longer datagrams would be accepted as normal
+        let mut rx_buf = [0u8; TOTAL_TRANSFER_SIZE + 1];
+        match self.socket.recv(&mut rx_buf) {
+            Ok(size) => Self::parse_reco_response(&rx_buf[..size]).map(Some),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
+            Err(e) => Err(RecoError::Transport(e)),
         }
     }
 
@@ -1042,27 +1010,6 @@ impl BAMRecoDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn bam_frames_resync_across_split_datagrams() {
-        let mut frame = [7u8; TOTAL_TRANSFER_SIZE];
-        frame[TOTAL_TRANSFER_SIZE - 3..].copy_from_slice(&BAM_FRAME_MAGIC);
-        // junk, then frame split 128/64 and merged with the next frame
-        let mut stream = vec![1, 2, 3];
-        stream.extend_from_slice(&frame);
-        stream.extend_from_slice(&frame);
-        let mut rx = Vec::new();
-        let mut got = 0;
-        for chunk in stream.chunks(128) {
-            rx.extend_from_slice(chunk);
-            while let Some(f) = pop_bam_frame(&mut rx) {
-                assert_eq!(f, frame);
-                got += 1;
-            }
-        }
-        assert_eq!(got, 2);
-        assert!(rx.is_empty());
-    }
 
     #[test]
     fn test_f32_serialization() {
