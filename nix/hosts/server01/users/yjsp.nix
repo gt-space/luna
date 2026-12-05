@@ -82,6 +82,7 @@
       programs-shells-zsh
 
       programs-utilities-atuin
+      programs-utilities-caffeine
       programs-utilities-fzf
       programs-utilities-payrespects
       programs-utilities-tldr
