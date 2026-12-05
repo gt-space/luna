@@ -455,7 +455,7 @@ imu_status_t initializeIMU(spi_device_t* imuSPI, imu_handler_t* imuHandler) {
  * This function reads the raw 16-bit pitch value from the IMU's gyro output
  * registers, converts it to a signed integer, and multiplies it by the
  * angular rate sensitivity factor stored in the IMU handler to produce the
- * pitch in milli-degrees per second.
+ * pitch in degrees per second.
  *
  * @param[in]   imuSPI
  *     Pointer to the SPI device structure used for communication with the IMU.
@@ -463,7 +463,7 @@ imu_status_t initializeIMU(spi_device_t* imuSPI, imu_handler_t* imuHandler) {
  *     Pointer to the IMU handler structure containing sensitivity settings.
  * @param[out]  pitchOutput
  *     Pointer to a float32_t variable where the computed pitch rate  value will be stored
- *     in milli-degrees per second.
+ *     in degrees per second.
  *
  * @retval status
  *     The status of the SPI communication, as returned by readIMUDoubleRegister().
@@ -474,7 +474,7 @@ imu_status_t initializeIMU(spi_device_t* imuSPI, imu_handler_t* imuHandler) {
 imu_status_t getPitchRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float32_t* pitchOutput) {
 	uint16_t pitchRaw;
 	imu_status_t status = readIMUDoubleRegister(imuSPI, IMU_OUTX_H_G, IMU_OUTX_L_G, &pitchRaw);
-	*pitchOutput = ((int16_t) pitchRaw) * imuHandler->angularRateSens; // milidegrees/sec
+	*pitchOutput = ((int16_t) pitchRaw) * imuHandler->angularRateSens; // deg/s
 	return status;
 }
 
@@ -487,7 +487,7 @@ imu_status_t getPitchRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float
  *     Pointer to the IMU handler structure containing sensitivity settings.
  * @param[out]  rollOutput
  *     Pointer to a float32_t variable where the computed roll rate value will be stored
- *     in milli-degrees per second.
+ *     in degrees per second.
  *
  * @retval status
  *     The status of the SPI communication, as returned by readIMUDoubleRegister().
@@ -498,7 +498,7 @@ imu_status_t getPitchRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float
 imu_status_t getRollRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float32_t* rollOutput) {
 	uint16_t rollRaw;
 	imu_status_t status = readIMUDoubleRegister(imuSPI, IMU_OUTY_H_G, IMU_OUTY_L_G, &rollRaw);
-	*rollOutput = ((int16_t) rollRaw) * imuHandler->angularRateSens; // milidegrees/sec
+	*rollOutput = ((int16_t) rollRaw) * imuHandler->angularRateSens; // deg/s
 	return status;
 }
 
@@ -511,7 +511,7 @@ imu_status_t getRollRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float3
  *     Pointer to the IMU handler structure containing sensitivity settings.
  * @param[out]  yawOutput
  *     Pointer to a float32_t variable where the computed yaw rate value will be stored
- *     in milli-degrees per second.
+ *     in degrees per second.
  *
  * @retval status
  *     The status of the SPI communication, as returned by readIMUDoubleRegister().
@@ -522,7 +522,7 @@ imu_status_t getRollRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float3
 imu_status_t getYawRate(spi_device_t* imuSPI, imu_handler_t* imuHandler, float32_t* yawOutput) {
 	uint16_t yawRaw;
 	imu_status_t status = readIMUDoubleRegister(imuSPI, IMU_OUTZ_H_G, IMU_OUTZ_L_G, &yawRaw);
-	*yawOutput = ((int16_t) yawRaw) * imuHandler->angularRateSens; // milidegrees/sec
+	*yawOutput = ((int16_t) yawRaw) * imuHandler->angularRateSens; // deg/s
 	return status;
 }
 
@@ -729,15 +729,13 @@ imu_status_t getIMUData(spi_device_t* imuSPI,
  *   - SDO pull-up: enabled on MOSI
  *
  * - **Accelerometer (CTRL1_XL)**
- *   - Full-scale range: ±2g
- *   - Output data rate (ODR): 833 Hz
- *   - LPF2 (low-pass filter): disabled
+ *   - Full-scale range: ±16 g
+ *   - Output data rate (ODR): 1.67 kHz
+ *   - LPF2 (low-pass filter): enabled
  *
  * - **Gyroscope (CTRL2_G)**
- *   - Output data rate (ODR): 833 Hz
- *   - Full-scale range: ±250 dps
- *   - FS_125 selection: enabled
- *   - FS_4000 selection: enabled
+ *   - Output data rate (ODR): 1.67 kHz
+ *   - Full-scale range: ±4000 dps (FS_4000 = 1 overrides FS[1:0]_G)
  *
  * - **Common control (CTRL3_C)**
  *   - Block data update (BDU): enabled
@@ -764,7 +762,7 @@ void setIMUFlags(imu_handler_t* imuHandler) {
 	imuHandler->pin_ctrl.flags.SDO_PU_EN = IMU_ENABLE_MOSI;
 	imuHandler->modifiedRegisters[0] = true;
 
-	imuHandler->ctrl1_xl.flags.FS_XL = IMU_ACCEL_FS_XL_4G;
+	imuHandler->ctrl1_xl.flags.FS_XL = IMU_ACCEL_FS_XL_16G;
 	imuHandler->ctrl1_xl.flags.ODR = IMU_ACCEL_1667_HZ;
 	imuHandler->ctrl1_xl.flags.LPF2_XL_EN = IMU_LPF2_XL_ENABLE;
 	imuHandler->modifiedRegisters[1] = true;
@@ -772,7 +770,7 @@ void setIMUFlags(imu_handler_t* imuHandler) {
 	imuHandler->ctrl2_g.flags.ODR_G = IMU_GYRO_ODR_1667_HZ;
 	imuHandler->ctrl2_g.flags.FS_G = IMU_GYRO_500_DPS;
 	imuHandler->ctrl2_g.flags.FS_125 = IMU_GYRO_USE_ODR_BITS_125;
-	imuHandler->ctrl2_g.flags.FS_4000 = IMU_GYRO_USE_ODR_BITS_4000;
+	imuHandler->ctrl2_g.flags.FS_4000 = IMU_GYRO_FS_4000;  // +-4000 dps; overrides FS_G above
 	imuHandler->modifiedRegisters[2] = true;
 
 	imuHandler->ctrl3_c.flags.BDU = IMU_BDU_ENABLE;

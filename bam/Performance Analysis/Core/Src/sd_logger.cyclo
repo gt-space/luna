@@ -1,4 +1,0 @@
-../Core/Src/sd_logger.c:70:9:sd_log_open	16
-../Core/Src/sd_logger.c:123:6:sd_log_record	5
-../Core/Src/sd_logger.c:153:6:sd_log_poll	10
-../Core/Src/sd_logger.c:201:6:sd_log_failed	1

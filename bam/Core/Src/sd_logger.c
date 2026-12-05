@@ -8,12 +8,12 @@
 #include <string.h>
 
 /* Records must line up again after the file wraps:
- * lcm(208, 512) = 6656 B = 13 sectors, so the file is a multiple of 13. */
-#define LOG_FILE_SECTORS (13U * 10082U)  // about 64 MiB, ~= 27 min at 200 Hz
+ * lcm(236, 512) = 30208 B = 59 sectors, so the file is a multiple of 59. */
+#define LOG_FILE_SECTORS (59U * 2221U)  // about 64 MiB, ~= 23.7 min at 200 Hz
 _Static_assert((LOG_FILE_SECTORS * 512U) % sizeof(sd_log_record_t) == 0U,
                "Log file must hold a whole number of records");
 
-/* Covers ~0.7 s of card stall at 44 KB/s; the SD spec worst case is 0.25-0.5 s. */
+/* Covers ~0.7 s of card stall at 47 KB/s; the SD spec worst case is 0.25-0.5 s. */
 #define LOG_RING_BYTES (64U * 512U)
 _Static_assert((LOG_RING_BYTES & (LOG_RING_BYTES - 1U)) == 0U,
                "Ring size must be a power of two so the counters can wrap");
@@ -120,7 +120,8 @@ FRESULT sd_log_open(void)
   return FR_OK;
 }
 
-void sd_log_record(const reco_message_t *state, uint32_t time_ms, uint32_t flags)
+void sd_log_record(const reco_message_t *state, const sd_log_imu2_t *imu2,
+                   uint32_t time_ms, uint32_t flags)
 {
   if (log_state == LOG_OFF || log_state == LOG_FAILED) {
     return;
@@ -132,6 +133,7 @@ void sd_log_record(const reco_message_t *state, uint32_t time_ms, uint32_t flags
     .time_ms = time_ms,
     .flags = flags,
     .state = *state,
+    .imu2 = *imu2,
   };
 
   if (LOG_RING_BYTES - (ring_head - ring_tail) < sizeof rec) {

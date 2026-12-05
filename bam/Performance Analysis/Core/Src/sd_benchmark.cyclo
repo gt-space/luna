@@ -1,3 +1,0 @@
-../Core/Src/sd_benchmark.c:43:10:sd_benchmark_write	6
-../Core/Src/sd_benchmark.c:74:10:sd_benchmark_read	6
-../Core/Src/sd_benchmark.c:104:6:sd_benchmark	2

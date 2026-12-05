@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 #include "MS5611.h"
 #include "ASM330LHGB1.h"
+#include "LSM6DSV32X.h"
 #include "LIS2MDL.h"
 #include "SPI_Device.h"
 #include "ZED-F9P-02B.h"
@@ -147,6 +148,12 @@ volatile uint16_t ADC_DATA[ADC_NUM_CONVERSIONS];
 spi_device_t barometerSPIactual = {0};
 spi_device_t imuSPIactual = {0};
 spi_device_t magnetometerSPIactual = {0};
+
+// Log-only IMU (LSM6DSV32X, IMU-A on SPI1). Never fed to the EKF.
+// IMU-B (SPI2, nCS_IMU_B) is fitted but not used.
+spi_device_t imu2SPI = {0};
+sd_log_imu2_t imu2Data = {0};
+bool imu2Ok = false;
 
 // Each handler struct contains data that is important for the processing of data
 // for each sensor. These include config register values (IMU/MAG) and the accuracy
@@ -512,6 +519,11 @@ int main(void)
    imuSPI->GPIO_Port = nCS_IMU_C_GPIO_Port;
    imuSPI->GPIO_Pin = nCS_IMU_C_Pin;
 
+   imu2SPI.hspi = &hspi1;
+   imu2SPI.GPIO_Port = nCS_IMU_A_GPIO_Port;
+   imu2SPI.GPIO_Pin = nCS_IMU_A_Pin;
+   imu2Ok = lsm6dsv32x_init(&imu2SPI);
+
    // Set the flags and initialize magnetometer
    set_lis2mdl_flags(magHandler);
    lis2mdl_initialize_mag(magSPI, magHandler);
@@ -778,6 +790,10 @@ int main(void)
 	      getIMUData(imuSPI, imuHandler, doubleBuffReco[writeIdx].angularRate, doubleBuffReco[writeIdx].linAccel);
 	      PERF_END(PERF_GATHER_IMU, 4);
 
+	      // Log-only IMU; if init failed, skip it so a dead sensor costs no SPI time.
+	      bool imu2Valid = imu2Ok &&
+	          lsm6dsv32x_read(&imu2SPI, imu2Data.accel, imu2Data.gyro, &imu2Data.temp);
+
 	      // Magnetomer Data copied over for the filter
 	      memcpy(doubleBuffReco[writeIdx].magData, magDataStaging, 3*sizeof(float32_t));
 
@@ -896,7 +912,8 @@ int main(void)
 	      // advance the background SD stream by at most one block. Neither call
 	      // waits on the card.
 		  PERF_START(9);
-		  sd_log_record(&doubleBuffReco[writeIdx], get_system_time(),
+		  sd_log_record(&doubleBuffReco[writeIdx], &imu2Data, get_system_time(),
+				(imu2Valid ? SD_LOG_FLAG_IMU2_VALID : 0U) |
 				(launched ? SD_LOG_FLAG_LAUNCHED : 0U) |
 				(baroValid ? SD_LOG_FLAG_BARO_VALID : 0U) |
 				(magValid ? SD_LOG_FLAG_MAG_VALID : 0U) |

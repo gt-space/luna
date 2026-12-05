@@ -1,4 +1,0 @@
-../Core/Src/sd_logger.c:70:9:sd_log_open	336	static
-../Core/Src/sd_logger.c:123:6:sd_log_record	232	static
-../Core/Src/sd_logger.c:153:6:sd_log_poll	24	static
-../Core/Src/sd_logger.c:201:6:sd_log_failed	0	static
