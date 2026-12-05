@@ -792,10 +792,8 @@ int main(void)
 
 	      // Log-only IMU; if init failed, skip it so a dead sensor costs no SPI time.
 	      bool imu2Valid = imu2Ok &&
-	          lsm6dsv32x_read(&imu2SPI, imu2Data.accel, imu2Data.gyro, &imu2Data.temp);
+	          lsm6dsv32x_read(&imu2SPI, imu2Data.accel, imu2Data.gyro);
 
-	      // Magnetomer Data copied over for the filter
-	      memcpy(doubleBuffReco[writeIdx].magData, magDataStaging, 3*sizeof(float32_t));
 
 	      // Barometer Data for filter
 	      doubleBuffReco[writeIdx].pressure = baroHandler->pressure; // Due to it simply writing a word it is atomic
@@ -807,6 +805,8 @@ int main(void)
 	      llaBuff[0] = gpsHandler->longitude;
 	      llaBuff[1] = gpsHandler->latitude;
 	      llaBuff[2] = gpsHandler->altitude;
+	      // magData carries GPS LLA to the FC/log; the EKF reads the real mag
+	      // from magDataStaging (only written by gather_mag_data in this loop).
 	      doubleBuffReco[writeIdx].magData[0] = gpsHandler->longitude;
 	      doubleBuffReco[writeIdx].magData[1] = gpsHandler->latitude;
 	      doubleBuffReco[writeIdx].magData[2] = gpsHandler->altitude;
@@ -814,7 +814,7 @@ int main(void)
 	      // Initialize the measurement matrices
 	      arm_mat_init_f32(&aMeas, 3, 1, doubleBuffReco[writeIdx].linAccel);
 	      arm_mat_init_f32(&wMeas, 3, 1, doubleBuffReco[writeIdx].angularRate);
-	      arm_mat_init_f32(&magMeas, 3, 1, doubleBuffReco[writeIdx].magData);
+	      arm_mat_init_f32(&magMeas, 3, 1, magDataStaging);
 	      arm_mat_init_f32(&llaMeas, 3, 1, llaBuff);
 
 	      // Update the state of the filter

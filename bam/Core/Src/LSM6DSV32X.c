@@ -9,7 +9,7 @@
 #define REG_CTRL3      0x12U  // BOOT | BDU | . | . | . | IF_INC | . | SW_RESET
 #define REG_CTRL6      0x15U  // [6:4] LPF1_G_BW, [3:0] FS_G
 #define REG_CTRL8      0x17U  // [7:5] HP_LPF2_XL_BW, [3] XL_DualC_EN, [1:0] FS_XL
-#define REG_OUT_TEMP_L 0x20U  // 0x20..0x2D: temp, gyro XYZ, accel XYZ
+#define REG_OUTX_L_G   0x22U  // 0x22..0x2D: gyro XYZ, accel XYZ
 
 #define SPI_READ       0x80U
 #define SPI_TIMEOUT_MS 10U
@@ -24,7 +24,6 @@
 
 #define ACCEL_SENS (0.488e-3f * 9.80665f)          // 0.488 mg/LSB at +-16 g -> m/s^2
 #define GYRO_SENS  (140e-3f * 0.017453292519943f)  // 140 mdps/LSB at +-4000 dps -> rad/s
-#define TEMP_SENS  (1.0f / 256.0f)                 // 256 LSB/degC, 0 LSB = 25 degC
 
 uint8_t lsm6dsv32x_ctrl[8];
 
@@ -78,25 +77,23 @@ bool lsm6dsv32x_init(spi_device_t *dev)
          (lsm6dsv32x_ctrl[REG_CTRL8 - REG_CTRL1] & 0x03U) == FS_XL_16G;
 }
 
-bool lsm6dsv32x_read(spi_device_t *dev, float32_t accel[3], float32_t gyro[3],
-                     float32_t *temp)
+bool lsm6dsv32x_read(spi_device_t *dev, float32_t accel[3], float32_t gyro[3])
 {
-  uint8_t raw[14];
-  if (read_regs(dev, REG_OUT_TEMP_L, raw, sizeof raw) != HAL_OK) {
+  uint8_t raw[12];
+  if (read_regs(dev, REG_OUTX_L_G, raw, sizeof raw) != HAL_OK) {
     return false;
   }
-  int16_t v[7];
-  for (int i = 0; i < 7; i++) {
+  int16_t v[6];  // gyro XYZ, accel XYZ
+  for (int i = 0; i < 6; i++) {
     v[i] = (int16_t)((raw[2 * i + 1] << 8) | raw[2 * i]);
   }
-  *temp = 25.0f + v[0] * TEMP_SENS;
   // Sensor -> body (NED) frame, same as the ASM330: N = -z, E = x, D = -y.
   // Checked on the bench: flat -> sensor +z sees 1 g; body-E down -> sensor +x.
-  gyro[0] = -v[3] * GYRO_SENS;
-  gyro[1] = v[1] * GYRO_SENS;
-  gyro[2] = -v[2] * GYRO_SENS;
-  accel[0] = -v[6] * ACCEL_SENS;
-  accel[1] = v[4] * ACCEL_SENS;
-  accel[2] = -v[5] * ACCEL_SENS;
+  gyro[0] = -v[2] * GYRO_SENS;
+  gyro[1] = v[0] * GYRO_SENS;
+  gyro[2] = -v[1] * GYRO_SENS;
+  accel[0] = -v[5] * ACCEL_SENS;
+  accel[1] = v[3] * ACCEL_SENS;
+  accel[2] = -v[4] * ACCEL_SENS;
   return true;
 }

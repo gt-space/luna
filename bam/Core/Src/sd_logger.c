@@ -8,12 +8,12 @@
 #include <string.h>
 
 /* Records must line up again after the file wraps:
- * lcm(236, 512) = 30208 B = 59 sectors, so the file is a multiple of 59. */
-#define LOG_FILE_SECTORS (59U * 2221U)  // about 64 MiB, ~= 23.7 min at 200 Hz
+ * lcm(232, 512) = 14848 B = 29 sectors, so the file is a multiple of 29. */
+#define LOG_FILE_SECTORS (29U * 4520U)  // about 64 MiB, ~= 24.1 min at 200 Hz
 _Static_assert((LOG_FILE_SECTORS * 512U) % sizeof(sd_log_record_t) == 0U,
                "Log file must hold a whole number of records");
 
-/* Covers ~0.7 s of card stall at 47 KB/s; the SD spec worst case is 0.25-0.5 s. */
+/* Covers ~0.7 s of card stall at 46 KB/s; the SD spec worst case is 0.25-0.5 s. */
 #define LOG_RING_BYTES (64U * 512U)
 _Static_assert((LOG_RING_BYTES & (LOG_RING_BYTES - 1U)) == 0U,
                "Ring size must be a power of two so the counters can wrap");

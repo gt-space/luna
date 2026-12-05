@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Decode a BAM3 flight log (BAMnnnnn.BIN) into CSV.
+"""Decode a BAM4 flight log (BAMnnnnn.BIN) into CSV.
 
-The file is a circular buffer of 236-byte records (sd_log_record_t in
+The file is a circular buffer of 232-byte records (sd_log_record_t in
 Core/Inc/sd_logger.h). Unwritten space is erased (0x00/0xFF), so we keep every
 record with a valid magic and sort by seq. Gaps in seq are dropped samples.
 
@@ -12,12 +12,12 @@ import csv
 import struct
 import sys
 
-MAGIC = 0x334D4142  # "BAM3"
+MAGIC = 0x344D4142  # "BAM4"
 
 # Mirrors sd_log_record_t: header, reco_message_t (Core/Inc/comms.h), then
 # sd_log_imu2_t (log-only LSM6DSV32X, body frame). Keep in sync.
-RECORD = struct.Struct("<IIII" "43f" "3B10B4B3x" "7f")
-assert RECORD.size == 236
+RECORD = struct.Struct("<IIII" "43f" "3B10B4B3x" "6f")
+assert RECORD.size == 232
 NFLAGS = 5
 
 def _vec(name, n):
@@ -27,13 +27,14 @@ COLUMNS = (
     ["seq", "time_ms", "launched", "baroV", "magV", "gpsV", "imu2V"]
     + _vec("q", 4) + ["long", "lat", "alt"] + ["vn", "ve", "vd"]
     + _vec("gb", 3) + _vec("ab", 3) + _vec("gsf", 3) + _vec("asf", 3)
-    + _vec("accel", 3) + _vec("gyro", 3) + _vec("mag", 3)
-    + ["temp", "pressure"] + _vec("gpsData", 3)
+    + _vec("accel", 3) + _vec("gyro", 3)
+    + ["gps_lon", "gps_lat", "gps_alt"]  # magData field carries GPS LLA
+    + ["temp", "pressure"] + _vec("unused_gpsData", 3)  # no longer written
     + ["isns_baroa_filt", "isns_maga_filt", "v_rail_5v", "v_rail_12v", "status",
        "fade_baro", "fade_gps"]
     + ["stage1", "stage2", "received"] + _vec("fault", 10)
     + ["blewUp", "drougeTimerEnable", "mainTimerEnable", "rbf_enabled"]
-    + _vec("imu2_accel", 3) + _vec("imu2_gyro", 3) + ["imu2_temp"]
+    + _vec("imu2_accel", 3) + _vec("imu2_gyro", 3)
 )
 
 
@@ -53,7 +54,7 @@ def decode(data):
 def selftest():
     def rec(seq):
         return RECORD.pack(MAGIC, seq, seq * 5, 0b11011, *([1.5] * 43),
-                           *([0] * 17), *range(7))
+                           *([0] * 17), *range(6))
     # Wrapped buffer: newest (3, 4) overwrote the oldest; seq 1 was dropped;
     # tail is erased space.
     data = rec(3) + rec(4) + rec(0) + rec(2) + b"\xff" * RECORD.size + b"\x00" * 300
@@ -63,7 +64,7 @@ def selftest():
     assert rows[0][2:7] == [1, 1, 0, 1, 1]
     # gpsData follows temperature and pressure in the current reco_message_t.
     assert rows[0][40:43] == [1.5, 1.5, 1.5]
-    assert rows[0][-7:] == [0, 1, 2, 3, 4, 5, 6]
+    assert rows[0][-6:] == [0, 1, 2, 3, 4, 5]
     assert len(rows[0]) == len(COLUMNS)
     print("selftest ok")
 
