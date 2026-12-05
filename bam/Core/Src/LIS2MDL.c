@@ -486,31 +486,31 @@ mag_status_t lis2mdl_get_mag_data(spi_device_t* magSPI, mag_handler_t* magHandle
 	}
 
 	data[0] = magTempBuff[2];
-	data[1] = -magTempBuff[1];
-	data[2] = -magTempBuff[0];
+	data[1] = magTempBuff[1];
+	data[2] = magTempBuff[0];
 
 	// printf("%f\t%f\t%f\t\n", data[0], data[1], data[2]);
 
-	// Apply calibration
-	float32_t x = data[0] - HI_Bias[0];
-	float32_t y = data[1] - HI_Bias[1];
-	float32_t z = data[2] - HI_Bias[2];
+	// // Apply calibration
+	// float32_t x = data[0] - HI_Bias[0];
+	// float32_t y = data[1] - HI_Bias[1];
+	// float32_t z = data[2] - HI_Bias[2];
+	//
+	// float32_t r0 = x * SF_Matrix[0][0]
+	//          + y * SF_Matrix[0][1]
+	//          + z * SF_Matrix[0][2];
+	//
+	// float32_t r1 = x * SF_Matrix[1][0]
+	//          + y * SF_Matrix[1][1]
+	//          + z * SF_Matrix[1][2];
+	//
+	// float32_t r2 = x * SF_Matrix[2][0]
+	//          + y * SF_Matrix[2][1]
+	//          + z * SF_Matrix[2][2];
 
-	float32_t r0 = x * SF_Matrix[0][0]
-	         + y * SF_Matrix[0][1]
-	         + z * SF_Matrix[0][2];
-
-	float32_t r1 = x * SF_Matrix[1][0]
-	         + y * SF_Matrix[1][1]
-	         + z * SF_Matrix[1][2];
-
-	float32_t r2 = x * SF_Matrix[2][0]
-	         + y * SF_Matrix[2][1]
-	         + z * SF_Matrix[2][2];
-
-	data[0] = r0;
-	data[1] = r1;
-	data[2] = r2;
+	// data[0] = r0;
+	// data[1] = r1;
+	// data[2] = r2;
 
 	// printf("Mag Data: [%f N, %f E, %f D]\n", data[0], data[1], data[2]);
 
@@ -523,11 +523,11 @@ mag_status_t lis2mdl_get_mag_data(spi_device_t* magSPI, mag_handler_t* magHandle
 	//	printf("Heading: %f degrees\n", heading);
 	//
 
-    float32_t norm = sqrtf(data[0]*data[0] + data[1]*data[1] + data[2]*data[2]);
+    // float32_t norm = sqrtf(data[0]*data[0] + data[1]*data[1] + data[2]*data[2]);
 
-    data[0] = data[0] / norm;
-    data[1] = data[1] / norm;
-    data[2] = data[2] / norm;
+    // data[0] = data[0] / norm;
+    // data[1] = data[1] / norm;
+    // data[2] = data[2] / norm;
 
 	return MAG_COMMS_OK;
 }
