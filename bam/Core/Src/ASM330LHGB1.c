@@ -699,18 +699,20 @@ imu_status_t getIMUData(spi_device_t* imuSPI,
 
     // Remap the accelerations and our gyroscope to match vehicle body frame.
     // Also convert readings to rad/s
-    // Sensor -> body (NED): N = x, E = -y, D = -z (same for every IMU and the mag).
-    angularRate[0] = angularTemp[0] * DEG_TO_RAD;  // body N
-    angularRate[1] = -angularTemp[1] * DEG_TO_RAD; // body E
-    angularRate[2] = -angularTemp[2] * DEG_TO_RAD; // body D
+    // Sensor -> body: x = -sy, y = -sx, z = -sz (same for accel and gyro, and
+    // for both IMUs; the mag is not remapped). Right-handed (det = +1).
+    // Specific-force convention: at rest the axis pointing up reads +9.8.
+    angularRate[0] = -angularTemp[1] * DEG_TO_RAD; // body x = sensor -y
+    angularRate[1] = -angularTemp[0] * DEG_TO_RAD; // body y = sensor -x
+    angularRate[2] = -angularTemp[2] * DEG_TO_RAD; // body z = sensor -z
 
 //    angularRate[0] = 0 * DEG_TO_RAD; // body frame x
 //    angularRate[1] = 0 * DEG_TO_RAD; // body frame y
 //    angularRate[2] = 0 * DEG_TO_RAD; // body frame z
 
-    /* body frame N */ linAccel[0] = linAccelTemp[0];  // sensor frame x
-    /* body frame E */ linAccel[1] = -linAccelTemp[1]; // sensor frame -y
-    /* body frame D */ linAccel[2] = -linAccelTemp[2]; // sensor frame -z
+    /* body frame x */ linAccel[0] = -linAccelTemp[1]; // sensor frame -y
+    /* body frame y */ linAccel[1] = -linAccelTemp[0]; // sensor frame -x
+    /* body frame z */ linAccel[2] = -linAccelTemp[2]; // sensor frame -z
 
 //    /* body frame N */ linAccel[0] = 0; // sensor frame z
 //    /* body frame E */ linAccel[1] = 0; // sensor frame x

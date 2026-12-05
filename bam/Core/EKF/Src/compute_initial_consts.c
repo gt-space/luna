@@ -36,10 +36,12 @@ float32_t RqInitData[] = {2.5e-5, 0, 0,
 
 // The initial state of the filter. Should be initialized by current attitude,
 // current locations (lat, long, altitude), biases, and scale factors. xInit
-float32_t xInitData[22*1] =  {-0.1822355f,
+// Quaternion is scalar-first (see quaternion2DCM). (1,0,0,0) = body frame
+// aligned with NED: board flat, component side up, -y edge to true north.
+float32_t xInitData[22*1] =  {1.0f,
 						  0.0f,
 						  0.0f,
-						  0.9832549f,
+						  0.0f,
 						  33.8785836f,
 						  -84.3012703f,
 						  297.668f,
