@@ -87,13 +87,12 @@ bool lsm6dsv32x_read(spi_device_t *dev, float32_t accel[3], float32_t gyro[3])
   for (int i = 0; i < 6; i++) {
     v[i] = (int16_t)((raw[2 * i + 1] << 8) | raw[2 * i]);
   }
-  // Sensor -> body (NED) frame, same as the ASM330: N = -z, E = x, D = -y.
-  // Checked on the bench: flat -> sensor +z sees 1 g; body-E down -> sensor +x.
-  gyro[0] = -v[2] * GYRO_SENS;
-  gyro[1] = v[0] * GYRO_SENS;
-  gyro[2] = -v[1] * GYRO_SENS;
-  accel[0] = -v[5] * ACCEL_SENS;
-  accel[1] = v[3] * ACCEL_SENS;
-  accel[2] = -v[4] * ACCEL_SENS;
+  // Sensor -> body (NED), same as the ASM330 and mag: N = x, E = -y, D = -z.
+  gyro[0] = v[0] * GYRO_SENS;
+  gyro[1] = -v[1] * GYRO_SENS;
+  gyro[2] = -v[2] * GYRO_SENS;
+  accel[0] = v[3] * ACCEL_SENS;
+  accel[1] = -v[4] * ACCEL_SENS;
+  accel[2] = -v[5] * ACCEL_SENS;
   return true;
 }

@@ -485,9 +485,10 @@ mag_status_t lis2mdl_get_mag_data(spi_device_t* magSPI, mag_handler_t* magHandle
 		// Divide by a 1000 to get units of Gauss
 	}
 
-	data[0] = magTempBuff[2];
-	data[1] = magTempBuff[1];
-	data[2] = magTempBuff[0];
+	// Sensor -> body (NED): N = x, E = -y, D = -z (same as the IMUs).
+	data[0] = magTempBuff[0];
+	data[1] = -magTempBuff[1];
+	data[2] = -magTempBuff[2];
 
 	// printf("%f\t%f\t%f\t\n", data[0], data[1], data[2]);
 
