@@ -1,0 +1,10 @@
+# Only graph our own firmware code: Core/Src, Core/Inc, Core/EKF.
+# ponytail: explicit excludes (graphify's ! negation didn't re-include dirs); add new top-level dirs here
+/Drivers/
+/FATFS/
+/Middlewares/
+/Performance Analysis/
+/Debug/
+/tools/
+/Core/CControl/
+/Core/Startup/

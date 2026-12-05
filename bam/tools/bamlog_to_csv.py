@@ -15,7 +15,7 @@ import sys
 MAGIC = 0x324D4142  # "BAM2"
 
 # Mirrors sd_log_record_t + reco_message_t (Core/Inc/comms.h). Keep in sync.
-RECORD = struct.Struct("<IIII" "43f" "3B10B4B4B3x")
+RECORD = struct.Struct("<IIII" "43f" "3B10B4B3x")
 assert RECORD.size == 208
 
 def _vec(name, n):

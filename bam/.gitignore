@@ -4,4 +4,5 @@
 /Debug/
 /Release/
 /cmake-build-*/
-'Performance Analysis'
+/Performance Analysis/
+/graphify-out/
