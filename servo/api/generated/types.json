@@ -12,6 +12,9 @@
     "camera_enable": {
       "$ref": "#/$defs/CameraEnable"
     },
+    "config_version_response": {
+      "$ref": "#/$defs/ConfigVersionResponse"
+    },
     "delete_abort_config_request": {
       "$ref": "#/$defs/DeleteAbortConfigRequest"
     },
@@ -113,6 +116,7 @@
     "set_abort_config",
     "delete_abort_config_request",
     "active_configuration",
+    "config_version_response",
     "sequence_with_configuration",
     "retrieve_sequence_response",
     "save_sequence_request",
@@ -436,6 +440,21 @@
           "type": "string",
           "const": "ground"
         }
+      ]
+    },
+    "ConfigVersionResponse": {
+      "description": "Response body for `GET /operator/config-version`.",
+      "type": "object",
+      "properties": {
+        "config_version": {
+          "description": "The current config version.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "config_version"
       ]
     },
     "DeleteAbortConfigRequest": {

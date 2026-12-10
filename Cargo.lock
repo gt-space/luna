@@ -3197,6 +3197,7 @@ dependencies = [
  "ssh2",
  "sysinfo",
  "tokio",
+ "tower",
  "tower-http",
 ]
 

@@ -11,6 +11,7 @@ export interface Types {
     abort_stage_config:              AbortStageConfig;
     active_configuration:            ActiveConfiguration;
     camera_enable:                   CameraEnable;
+    config_version_response:         ConfigVersionResponse;
     delete_abort_config_request:     DeleteAbortConfigRequest;
     delete_mappings_request:         DeleteMappingsRequest;
     delete_sequence_request:         DeleteSequenceRequest;
@@ -113,6 +114,17 @@ export interface ActiveConfiguration {
  */
 export interface CameraEnable {
     enabled: boolean;
+    [property: string]: unknown;
+}
+
+/**
+ * Response body for `GET /operator/config-version`.
+ */
+export interface ConfigVersionResponse {
+    /**
+     * The current config version.
+     */
+    config_version: number;
     [property: string]: unknown;
 }
 
@@ -1443,6 +1455,7 @@ const typeMap: any = {
         { json: "abort_stage_config", js: "abort_stage_config", typ: r("AbortStageConfig") },
         { json: "active_configuration", js: "active_configuration", typ: r("ActiveConfiguration") },
         { json: "camera_enable", js: "camera_enable", typ: r("CameraEnable") },
+        { json: "config_version_response", js: "config_version_response", typ: r("ConfigVersionResponse") },
         { json: "delete_abort_config_request", js: "delete_abort_config_request", typ: r("DeleteAbortConfigRequest") },
         { json: "delete_mappings_request", js: "delete_mappings_request", typ: r("DeleteMappingsRequest") },
         { json: "delete_sequence_request", js: "delete_sequence_request", typ: r("DeleteSequenceRequest") },
@@ -1485,6 +1498,9 @@ const typeMap: any = {
     ], "any"),
     "CameraEnable": o([
         { json: "enabled", js: "enabled", typ: true },
+    ], "any"),
+    "ConfigVersionResponse": o([
+        { json: "config_version", js: "config_version", typ: 0 },
     ], "any"),
     "DeleteAbortConfigRequest": o([
         { json: "name", js: "name", typ: "" },

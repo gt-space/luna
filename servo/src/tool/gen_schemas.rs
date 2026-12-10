@@ -1,7 +1,9 @@
-use crate::server::routes;
+use std::fs;
+
 use common;
 use schemars::{schema_for, JsonSchema};
-use std::fs;
+
+use crate::server::routes;
 
 // contains all exposed API types we want to convert to json-schema
 #[derive(JsonSchema)]
@@ -28,6 +30,7 @@ struct APITypes {
     set_abort_config: routes::SetAbortConfig,
     delete_abort_config_request: routes::DeleteAbortConfigRequest,
     active_configuration: routes::ActiveConfiguration,
+    config_version_response: crate::server::config_version::ConfigVersionResponse,
 
     sequence_with_configuration: routes::SequenceWithConfiguration,
     retrieve_sequence_response: routes::RetrieveSequenceResponse,

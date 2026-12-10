@@ -13,6 +13,9 @@ pub mod telemetry;
 /// All server API route functions.
 pub mod routes;
 
+/// Config version counter, middleware, and endpoint.
+pub mod config_version;
+
 use std::{io, net::SocketAddr, path::Path, sync::Arc};
 
 use axum::Router;
@@ -45,6 +48,9 @@ pub struct Shared {
 
     /// Cached radio decompression schema derived from active mappings.
     pub radio_schema: Arc<Mutex<RadioSchemaCache>>,
+
+    /// Bumped whenever config changes through the API.
+    pub config_version: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// The server, constructed with all route functions ready.
@@ -76,6 +82,7 @@ impl Server {
             ground: Arc::new((Mutex::new(None), Notify::new())),
             telemetry: TelemetryState::new(),
             radio_schema: Arc::new(Mutex::new(RadioSchemaCache::default())),
+            config_version: config_version::new_config_version(),
         };
 
         Ok(Server { shared })
@@ -97,6 +104,10 @@ impl Server {
             .allow_origin(cors::Any);
 
         let router = Router::new()
+            .route(
+                "/operator/config-version",
+                get(config_version::get_config_version),
+            )
             .route("/data/forward", get(routes::forward_data))
             .route("/data/telemetry-stats", get(routes::telemetry_stats))
             .route("/data/export", post(routes::export))
@@ -141,6 +152,10 @@ impl Server {
             )
             .route("/operator/arm-lugs", post(routes::arm_lugs))
             .route("/operator/detonate-lugs", post(routes::detonate_lugs))
+            .layer(axum::middleware::from_fn_with_state(
+                self.shared.clone(),
+                config_version::bump_config_version,
+            ))
             .layer(cors)
             .with_state(self.shared.clone())
             .into_make_service_with_connect_info::<SocketAddr>();
