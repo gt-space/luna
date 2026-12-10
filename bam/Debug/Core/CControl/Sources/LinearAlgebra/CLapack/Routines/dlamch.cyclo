@@ -1,0 +1,6 @@
+../Core/CControl/Sources/LinearAlgebra/CLapack/Routines/dlamch.c:168:22:dlamc1_	9
+../Core/CControl/Sources/LinearAlgebra/CLapack/Routines/dlamch.c:692:12:dlamc3_	1
+../Core/CControl/Sources/LinearAlgebra/CLapack/Routines/dlamch.c:734:22:dlamc4_	9
+../Core/CControl/Sources/LinearAlgebra/CLapack/Routines/dlamch.c:831:22:dlamc5_	15
+../Core/CControl/Sources/LinearAlgebra/CLapack/Routines/dlamch.c:375:22:dlamc2_	35
+../Core/CControl/Sources/LinearAlgebra/CLapack/Routines/dlamch.c:21:12:dlamch_	14
