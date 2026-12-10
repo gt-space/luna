@@ -1,3 +1,14 @@
+/*
+ * bl_jump.h
+ *
+ *  Created on: Nov 29, 2026
+ *      Author: georgegb
+ */
+
+#ifndef INC_BL_JUMP_H_
+#define INC_BL_JUMP_H_
+
+
 #include <stdint.h>
 #include "main.h"
 
@@ -39,17 +50,20 @@ typedef enum {
 	MSP_NOT_ALIGNED,
 	RESET_HANDLER_NOT_THUMB,
 	RESET_HANDLER_OUT_OF_RANGE
-} AppValidationErrCode;
+} app_validation_err_code_t;
 
 typedef struct {
-	AppValidationErrCode err;
+	app_validation_err_code_t err;
 	uint32_t bad_val;
-} AppValidationResult;
+} app_validation_result_t;
 
-AppValidationResult validate_app(uint8_t core);
+app_validation_result_t validate_app(uint8_t core);
 
 void start_user_application(void);
 
 void jump_to_network_app(void);
 
 uint32_t crc32(const uint8_t *data, uint32_t num_bytes);
+
+
+#endif /* INC_BL_JUMP_H_ */

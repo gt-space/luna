@@ -19,6 +19,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "i2c.h"
+#include "rtc.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -26,6 +27,10 @@
 #include "lwip.h"
 #include "hw_config.h"
 #include "bl_jump.h"
+#include "bl_update.h"
+#include "iwdg.h"
+#include "bl_iwdg.h"
+#include "types.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -40,7 +45,7 @@
 /*                             demonstration code based on hardware semaphore */
 /* This define is present in both CM7/CM4 projects                            */
 /* To comment when developping/debugging on a single core                     */
-#define DUAL_CORE_BOOT_SYNC_SEQUENCE
+// #define DUAL_CORE_BOOT_SYNC_SEQUENCE
 
 #if defined(DUAL_CORE_BOOT_SYNC_SEQUENCE)
 #ifndef HSEM_ID_0
@@ -64,7 +69,7 @@
 /* Private function prototypes -----------------------------------------------*/
 static void MPU_Config(void);
 /* USER CODE BEGIN PFP */
-
+static void SystemClock_Config(void); // copied over from M7 project
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -109,46 +114,70 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+  HAL_GPIO_WritePin(BOOT_STATUS_LED_GPIO_Port, BOOT_STATUS_LED_Pin, GPIO_PIN_SET);
   /* USER CODE END Init */
 
   /* USER CODE BEGIN SysInit */
-
+  SystemClock_Config();
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_I2C1_Init();
+  MX_RTC_Init();
   /* USER CODE BEGIN 2 */
   uint8_t buf[sizeof(hw_config_t)];
+  uint8_t eeprom_present = 0;
   HAL_StatusTypeDef get_hw_config_result = get_hw_config(buf);
   if (get_hw_config_result == HAL_OK) {
-	  // TODO: Check if values make sense. If not use default values.
-	  HAL_GPIO_WritePin(BOOT_STATUS_LED_GPIO_Port, BOOT_STATUS_LED_Pin, GPIO_PIN_SET);
-  } else {
-	  // TODO: better error handling
-	  HAL_GPIO_WritePin(BOOT_STATUS_LED_GPIO_Port, BOOT_STATUS_LED_Pin, GPIO_PIN_RESET);
-	  while(1);
+	  eeprom_present = 1;
   }
+  validate_hw_config(buf, eeprom_present);
   MX_LWIP_Init();
 
-  AppValidationResult m4_result, m7_result;
+  // Connect to FC
+
+  // Read backup register to figure out entry cause
+  bl_entry_cause_t bl_entry_cause = RTC->BKP0R;
+  if (bl_entry_cause != POR) {
+	  Error_Handler();
+  }
+
+  // Send bl_entry_cause to FC if needed
+
+  // Reset bl_entry_cause
+  HAL_PWR_EnableBkUpAccess();
+  RTC->BKP0R = (uint32_t) POR;
+  if (RTC->BKP0R != (uint32_t) POR) {
+    Error_Handler();
+  }
+
+  // Validate app
+
+  app_validation_result_t m4_result, m7_result;
   m7_result = validate_app(7);
   if (m7_result.err != APP_VALIDATION_OK) {
-	  HAL_GPIO_WritePin(BOOT_STATUS_LED_GPIO_Port, BOOT_STATUS_LED_Pin, GPIO_PIN_RESET);
-	  while(1);
+	  Error_Handler();
   }
   m4_result = validate_app(4);
   if (m4_result.err != APP_VALIDATION_OK) {
-	  HAL_GPIO_WritePin(BOOT_STATUS_LED_GPIO_Port, BOOT_STATUS_LED_Pin, GPIO_PIN_RESET);
-	  while(1);
+	  Error_Handler();
   }
+
+  if (bl_iwdg1_init() != HAL_OK) {
+	  Error_Handler();
+  }
+  MX_IWDG2_Init();
+
   start_user_application();
   jump_to_network_app();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  while (1) {
+    
+  }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -156,6 +185,57 @@ int main(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+/**
+  * @brief System Clock Configuration
+  * @retval None
+  */
+static void SystemClock_Config(void)
+{
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+
+  /** Supply configuration update enable
+  */
+  HAL_PWREx_ConfigSupply(PWR_DIRECT_SMPS_SUPPLY);
+
+  /** Configure the main internal regulator output voltage
+  */
+  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE3);
+
+  while(!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}
+
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI|RCC_OSCILLATORTYPE_LSI;
+  RCC_OscInitStruct.HSIState = RCC_HSI_DIV1;
+  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+  RCC_OscInitStruct.LSIState = RCC_LSI_ON;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2
+                              |RCC_CLOCKTYPE_D3PCLK1|RCC_CLOCKTYPE_D1PCLK1;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
+  RCC_ClkInitStruct.SYSCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV2;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV1;
+  RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV1;
+
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
 
 /* USER CODE END 4 */
 
@@ -216,6 +296,7 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
+  HAL_GPIO_WritePin(BOOT_STATUS_LED_GPIO_Port, BOOT_STATUS_LED_Pin, GPIO_PIN_RESET);
   while (1)
   {
   }

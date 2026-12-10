@@ -1,11 +1,13 @@
 #include "hw_config.h"
+#include "i2c.h"
+#include "string.h"
 
 volatile const hw_config_t hw_config __attribute__((section(".hw_config")));
 
 const hw_config_t hw_config_default = {
 	.meta_version = 0,
-	.ipv4 = {192, 168, 1, 100},
-	.u_board_id = 0,
+	.ipv4 = {192, 168, 1, 50},
+	.u_board_id = 42,
 	.magic = HW_CONFIG_MAGIC_VAL
 };
 
@@ -37,23 +39,35 @@ static uint32_t write_hw_config(volatile const hw_config_t *config) {
 	erase_init_struct.Banks = FLASH_BANK_2;
 	erase_init_struct.NbSectors = 1;
 
-	if (HAL_FLASHEx_Erase(&erase_init_struct, &sector_error) != HAL_OK) return HAL_FLASH_GetError();
-	if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, (uint32_t) &hw_config, (uint32_t) flash_buf) != HAL_OK) return HAL_FLASH_GetError();
+	if (HAL_FLASHEx_Erase(&erase_init_struct, &sector_error) != HAL_OK) {
+		HAL_FLASH_Lock();
+		return HAL_FLASH_GetError();
+	}
+	if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, (uint32_t) &hw_config, (uint32_t) flash_buf) != HAL_OK) {
+		HAL_FLASH_Lock();
+		return HAL_FLASH_GetError();
+	}
 
 	HAL_FLASH_Lock();
 	return HAL_FLASH_ERROR_NONE;
 }
 
-HwConfigValidationResult validate_hw_config(uint8_t *buf, uint8_t eeprom_present) {
+hw_config_validation_result_t validate_hw_config(uint8_t *buf, uint8_t eeprom_present) {
 	uint32_t flash_err_code;
 
 	if(!eeprom_present) {
-		// Program default values into flash.
-		flash_err_code = write_hw_config((volatile const hw_config_t *) &hw_config_default);
-		if (flash_err_code != HAL_FLASH_ERROR_NONE) {
-			return (HwConfigValidationResult){HW_CONFIG_FLASH_ERROR, HW_CONFIG_MAGIC_VAL, flash_err_code};
+		// TODO: Check if the hw_config stored in Flash is equal to the default one.
+		if (memcmp((const void *) &hw_config, (const void *) &hw_config_default, sizeof(hw_config_t)) != 0) {
+			// Program default values into flash.
+			flash_err_code = write_hw_config((volatile const hw_config_t *) &hw_config_default);
+			if (flash_err_code != HAL_FLASH_ERROR_NONE) {
+				return (hw_config_validation_result_t){HW_CONFIG_FLASH_ERROR, hw_config_default.magic, flash_err_code};
+			} else {
+				return (hw_config_validation_result_t){DEFAULT_HW_CONFIG_OK, hw_config_default.magic, HAL_FLASH_ERROR_NONE};
+			}
 		} else {
-			return (HwConfigValidationResult){DEFAULT_HW_CONFIG_OK, HW_CONFIG_MAGIC_VAL, HAL_FLASH_ERROR_NONE};
+			// Default already in Flash
+			return (hw_config_validation_result_t){OLD_HW_CONFIG_OK, hw_config.magic, HAL_FLASH_ERROR_NONE};
 		}
 	}
 
@@ -64,18 +78,23 @@ HwConfigValidationResult validate_hw_config(uint8_t *buf, uint8_t eeprom_present
 	    .magic        = ((uint32_t)buf[11] << 24) | ((uint32_t)buf[10] << 16) | ((uint32_t)buf[9] << 8) | buf[8]
 	};
 
+	// The EEPROM, is present so check that we are not using the defualt IP
+	if (memcmp((const void *) &hw_config_default.ipv4, (const void *) &new_hw_config.ipv4, 4 * sizeof(uint8_t)) == 0) {
+		return (hw_config_validation_result_t){INVALID_NEW_HW_CONFIG_IP, hw_config.magic, HAL_FLASH_ERROR_NONE};
+	}
+
 	// Check if the hw_config stored in Flash is equal to the read one over I2C
-	if (memcmp((const void *) &hw_config, &new_hw_config, sizeof(hw_config_t)) == 0) {
+	if (memcmp((const void *) &hw_config, (const void *) &new_hw_config, sizeof(hw_config_t)) == 0) {
 	    // Sanity check that hw_config.magic is valid. If not valid, program the default values into flash. Otherwise do nothing
 		if (hw_config.magic != HW_CONFIG_MAGIC_VAL) {
 			flash_err_code = write_hw_config((volatile const hw_config_t *) &hw_config_default);
 			if (flash_err_code != HAL_FLASH_ERROR_NONE) {
-				return (HwConfigValidationResult){INVALID_OLD_HW_CONFIG_MAGIC_AND_FLASH_ERROR, hw_config.magic, flash_err_code};
+				return (hw_config_validation_result_t){INVALID_OLD_HW_CONFIG_MAGIC_AND_FLASH_ERROR, hw_config.magic, flash_err_code};
 			} else {
-				return (HwConfigValidationResult){INVALID_OLD_HW_CONFIG_MAGIC, hw_config.magic, HAL_FLASH_ERROR_NONE};
+				return (hw_config_validation_result_t){INVALID_OLD_HW_CONFIG_MAGIC, hw_config.magic, HAL_FLASH_ERROR_NONE};
 			}
 		} else {
-			return (HwConfigValidationResult){OLD_HW_CONFIG_OK, hw_config.magic, HAL_FLASH_ERROR_NONE};
+			return (hw_config_validation_result_t){OLD_HW_CONFIG_OK, hw_config.magic, HAL_FLASH_ERROR_NONE};
 		}
 	} else {
 		// Check that new_hw_config.magic is valid. If not valid, program the default values into flash. Otherwise program new_hw_config into flash
@@ -83,17 +102,17 @@ HwConfigValidationResult validate_hw_config(uint8_t *buf, uint8_t eeprom_present
 			// hw_config.magic is not valid. Program default values into flash
 			flash_err_code = write_hw_config((volatile const hw_config_t *) &hw_config_default);
 			if (flash_err_code != HAL_FLASH_ERROR_NONE) {
-				return (HwConfigValidationResult){INVALID_NEW_HW_CONFIG_MAGIC_AND_FLASH_ERROR, new_hw_config.magic, flash_err_code};
+				return (hw_config_validation_result_t){INVALID_NEW_HW_CONFIG_MAGIC_AND_FLASH_ERROR, new_hw_config.magic, flash_err_code};
 			} else {
-				return (HwConfigValidationResult){INVALID_NEW_HW_CONFIG_MAGIC, new_hw_config.magic, HAL_FLASH_ERROR_NONE};
+				return (hw_config_validation_result_t){INVALID_NEW_HW_CONFIG_MAGIC, new_hw_config.magic, HAL_FLASH_ERROR_NONE};
 			}
 		} else {
 			// Program new_hw_config into flash
 			flash_err_code = write_hw_config((volatile const hw_config_t *) &new_hw_config);
 			if (flash_err_code != HAL_FLASH_ERROR_NONE) {
-				return (HwConfigValidationResult){HW_CONFIG_FLASH_ERROR, new_hw_config.magic, flash_err_code};
+				return (hw_config_validation_result_t){HW_CONFIG_FLASH_ERROR, new_hw_config.magic, flash_err_code};
 			} else {
-				return (HwConfigValidationResult){NEW_HW_CONFIG_OK, new_hw_config.magic, HAL_FLASH_ERROR_NONE};
+				return (hw_config_validation_result_t){NEW_HW_CONFIG_OK, new_hw_config.magic, HAL_FLASH_ERROR_NONE};
 			}
 		}
 	}

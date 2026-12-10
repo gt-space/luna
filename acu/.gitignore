@@ -1,0 +1,7 @@
+# STM32CubeIDE build output, regenerated on every build
+# (.elf, .map, .list, .o, .d, .su, .cyclo and the generated makefiles)
+Debug/
+Release/
+
+# Eclipse workspace state: per-user and per-machine, not project settings
+.metadata/

@@ -3,8 +3,6 @@
 
 #include <stdint.h>
 #include "stm32h7xx_hal.h"
-#include "i2c.h"
-#include "string.h"
 
 #define EEPROM_ADDR 0x50
 #define NUM_EEPROM_READ_ATTEMPTS 100
@@ -30,16 +28,17 @@ typedef enum {
 	DEFAULT_HW_CONFIG_OK,
 	INVALID_OLD_HW_CONFIG_MAGIC,
 	INVALID_NEW_HW_CONFIG_MAGIC,
+	INVALID_NEW_HW_CONFIG_IP,
 	INVALID_OLD_HW_CONFIG_MAGIC_AND_FLASH_ERROR,
 	INVALID_NEW_HW_CONFIG_MAGIC_AND_FLASH_ERROR,
 	HW_CONFIG_FLASH_ERROR
-} HwConfigValidationErrCode;
+} hw_config_validation_err_code_t;
 
 typedef struct {
-	HwConfigValidationErrCode err;
+	hw_config_validation_err_code_t err;
 	uint32_t bad_magic_val;
 	uint32_t flash_err;
-} HwConfigValidationResult;
+} hw_config_validation_result_t;
 
 extern volatile const hw_config_t hw_config;
 extern const hw_config_t hw_config_default;
@@ -49,6 +48,6 @@ extern const hw_config_t hw_config_default;
  */
 HAL_StatusTypeDef get_hw_config(uint8_t *buf);
 
-HwConfigValidationResult validate_hw_config(uint8_t *buf, uint8_t eeprom_present);
+hw_config_validation_result_t validate_hw_config(uint8_t *buf, uint8_t eeprom_present);
 
 #endif

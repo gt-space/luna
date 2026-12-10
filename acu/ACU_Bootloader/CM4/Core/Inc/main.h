@@ -36,7 +36,14 @@ extern "C" {
 
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
-
+typedef enum {
+  INIT,
+  WAITING_FOR_NEW_HASH,
+  DOWNLOADING_NEW_USER_APP,
+  DOWNLOADING_NEW_NETWORK_APP,
+  JUMPING,
+  UHOH,
+} BootloaderState;
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/

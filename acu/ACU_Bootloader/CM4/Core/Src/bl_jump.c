@@ -1,18 +1,5 @@
 #include "bl_jump.h"
 
-
-typedef void (*pFunction)(void);
-
-/**
- * Ensure this value does not live on the bootloader stack.
- * Once the stack pointer is switched to run the networking app, these
- * variable will still be accessible. This is a function pointer
- * to the reset handler of the network app. The network app msp is also
- * stored in static space purely for convenience.
- */
-static pFunction network_app_rst_handler;
-static uint32_t network_app_msp;
-
 volatile const image_header_t network_app_image_header __attribute__((section(".m4_img_hdr")));
 volatile const image_header_t user_app_image_header __attribute__((section(".m7_img_hdr")));
 
@@ -40,8 +27,24 @@ static void reset_mpu(void) {
 	__ISB();
 }
 
+static void __attribute__((noreturn)) start_network_app(uint32_t sp, uint32_t pc)
+{
+    __asm volatile (
+        "msr msp, %0 \n"
+        "bx  %1      \n"
+        :
+        : "r"(sp), "r"(pc)
+        : "memory"
+    );
+    __builtin_unreachable();
+}
+
 void jump_to_network_app(void) {
 	__disable_irq(); // PRIMASK. Prevents any interrupt from being handled by CPU
+
+	volatile uint32_t *vector_table = (volatile uint32_t *) __m4_img_start;
+	uint32_t network_app_msp = vector_table[0];
+	uint32_t network_app_rst_handler = vector_table[1];
 
     /* Hard reset of the whole Ethernet peripheral (RM0399 9.7.28, RCC_AHB1RSTR
      * bit 15 ETH1MACRST): every Ethernet register, DMA included, returns to its
@@ -52,6 +55,8 @@ void jump_to_network_app(void) {
      */
     __HAL_RCC_ETH1MAC_FORCE_RESET();
     __HAL_RCC_ETH1MAC_RELEASE_RESET();
+	__HAL_RCC_I2C1_FORCE_RESET();
+	__HAL_RCC_I2C1_RELEASE_RESET();
     /* Device memory: accesses to the same peripheral arrive in program order,
      * and a read must be answered by the RCC itself. So once this read returns,
      * the RELEASE write has reached the RCC. The DSB makes the core wait for
@@ -83,11 +88,7 @@ void jump_to_network_app(void) {
 
 	reset_mpu();
 
-	__set_MSP(network_app_msp);
-
-	// Hand control to network app.
-	network_app_rst_handler();
-	__builtin_unreachable();
+	start_network_app(network_app_msp, network_app_rst_handler);
 }
 
 uint32_t crc32(const uint8_t *data, uint32_t num_bytes) {
@@ -106,8 +107,8 @@ uint32_t crc32(const uint8_t *data, uint32_t num_bytes) {
 /**
  * Must be called before jump_to_network_app
  */
-AppValidationResult validate_app(uint8_t core) {
-	if (core != 4 && core != 7) return (AppValidationResult){INVALID_CORE_ARG, (uint32_t) core};
+app_validation_result_t validate_app(uint8_t core) {
+	if (core != 4 && core != 7) return (app_validation_result_t){INVALID_CORE_ARG, (uint32_t) core};
 
 	image_header_t image_header;
 	volatile uint32_t *vector_table;
@@ -123,8 +124,6 @@ AppValidationResult validate_app(uint8_t core) {
 		 * Needs to be stored outside of stack. M7 does not because the bootloader
 		 * does not jump to the user application. MSP stored in static space for convenience.
 		 */
-		network_app_msp = vector_table[0];
-		network_app_rst_handler = (pFunction) vector_table[1];
 		ram_start = (uint32_t) __m4_ram_start;
 		ram_end = (uint32_t) __m4_ram_end;
 		img_start = (uint32_t)__m4_img_start;
@@ -147,37 +146,37 @@ AppValidationResult validate_app(uint8_t core) {
 		((image_header.magic >> 16) & 0xFF) != 'j' ||
 		((image_header.magic >> 8) & 0xFF) != 's' ||
 		(image_header.magic & 0xFF) != core + '0'
-	) return (AppValidationResult){INVALID_APP_MAGIC, image_header.magic};
+	) return (app_validation_result_t){INVALID_APP_MAGIC, image_header.magic};
 
 	if (image_header.image_size_bytes == 0 || image_header.image_size_bytes > img_end - img_start) {
-		return (AppValidationResult){IMG_SIZE_OUT_OF_RANGE, image_header.image_size_bytes};
+		return (app_validation_result_t){IMG_SIZE_OUT_OF_RANGE, image_header.image_size_bytes};
 	}
 
 	uint32_t calculated_crc = crc32((const uint8_t *) img_start, image_header.image_size_bytes);
 	if (image_header.image_crc != calculated_crc) {
-		return (AppValidationResult){CRC_MISMATCH, calculated_crc};
+		return (app_validation_result_t){CRC_MISMATCH, calculated_crc};
 	}
 
 	if (msp <= ram_start || msp > ram_end) {
-		return (AppValidationResult){MSP_OUT_OF_RANGE, msp};
+		return (app_validation_result_t){MSP_OUT_OF_RANGE, msp};
 	}
 
 	// Procedure Call Standard for the Arm Architecture Page 21: Stack must be double word aligned.
 	// It defines an externally visible interface in section 2.3 as an interface between separately compiled or separately assembled routines.
 	if ((msp % 8) != 0) {
-		return (AppValidationResult){MSP_NOT_ALIGNED, msp};
+		return (app_validation_result_t){MSP_NOT_ALIGNED, msp};
 	}
 
 	// Least significant bit of a function indicates instruction type. Cortex-M4/M7 only supports Thumb instructions
 	if ((reset_handler_addr & 0x1) == 0) {
-		return (AppValidationResult){RESET_HANDLER_NOT_THUMB, reset_handler_addr};
+		return (app_validation_result_t){RESET_HANDLER_NOT_THUMB, reset_handler_addr};
 	}
 
 	if (reset_handler_addr < img_start || reset_handler_addr >= img_start + image_header.image_size_bytes) {
-		return (AppValidationResult){RESET_HANDLER_OUT_OF_RANGE, reset_handler_addr};
+		return (app_validation_result_t){RESET_HANDLER_OUT_OF_RANGE, reset_handler_addr};
 	}
 
-	return (AppValidationResult){APP_VALIDATION_OK, 0};
+	return (app_validation_result_t){APP_VALIDATION_OK, 0};
 }
 
 void start_user_application(void) {
