@@ -28,10 +28,9 @@ mod server {
 mod display_src {
     #![allow(dead_code)]
 
-    use common::comm::ValveState;
     use ratatui::style::Color;
+    use servo::server;
 
-    // Pull in the display implementation so private helpers are testable.
     include!("../src/interface/display.rs");
 
     #[test]
@@ -102,7 +101,10 @@ mod display_src {
         v.sort_by_name();
 
         let names: Vec<String> = v.iter().map(|nv| nv.name.clone()).collect();
-        assert_eq!(names, vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+        assert_eq!(
+            names,
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
     }
 
     #[test]
@@ -111,7 +113,8 @@ mod display_src {
         v.add(&"x".to_string(), 10);
         v.add(&"y".to_string(), 20);
 
-        let collected: Vec<(String, i32)> = v.iter().map(|nv| (nv.name.clone(), nv.value)).collect();
+        let collected: Vec<(String, i32)> =
+            v.iter().map(|nv| (nv.name.clone(), nv.value)).collect();
         assert_eq!(collected.len(), 2);
         assert!(collected.contains(&("x".to_string(), 10)));
         assert!(collected.contains(&("y".to_string(), 20)));
@@ -128,7 +131,10 @@ mod display_src {
     #[test]
     fn tui_data_new_defaults_to_umbilical_source() {
         let tui = TuiData::new();
-        matches!(tui.selected_source, server::telemetry::TelemetrySource::Umbilical);
+        matches!(
+            tui.selected_source,
+            server::telemetry::TelemetrySource::Umbilical
+        );
     }
 
     #[test]
