@@ -6,3 +6,5 @@
 /cmake-build-*/
 /Performance Analysis/
 /graphify-out/
+/tools/**
+!/tools/bamlog_to_csv.py
