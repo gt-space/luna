@@ -1,7 +1,7 @@
 #include "ekf.h"
 
 const float32_t we = 7.29211e-5; // Earth Sidereal Rotation (rad/s)
-static float32_t RbInit = 92.1f; // Barometer Pressure Noise
+static float32_t RbInit = 50.0f; // Barometer Pressure Noise
 
 // Initial Uncertainity in our states
 static float32_t att_unc0[3] = {1e-2f, 1e-2f, 1e-2f};
@@ -42,15 +42,15 @@ float32_t xInitData[22*1] =  {1.0f,
 						  0.0f,
 						  0.0f,
 						  0.0f,
-						  31.120377f,
-						  -86.084124f,
-						  43.0f,
-						  0.03141732f, // gyro
-						  -0.01644599f,
-						  0.01037885f,
-						  0.15127116f, // accel
-						  -0.24429681f,
-						  -0.10136852f,
+						  33.8785836f,
+						  -84.3012703f,
+						  297.668f,
+						  0,
+						  0,
+						  0,
+						  0,
+						  0,
+						  0,
 						  0,
 						  0,
 						  0,
@@ -62,24 +62,24 @@ float32_t xInitData[22*1] =  {1.0f,
 						  0};
 
 // Gyro Covariance Data
-float32_t nu_gv_data[3*3] = {0.01f, 0, 0,
-		  	  	  	  	  	 0, 0.01f, 0,
-							 0, 0, 0.01f};
+float32_t nu_gv_data[3*3] = {0.02f, 0, 0,
+		  	  	  	  	  	 0, 0.02f, 0,
+							 0, 0, 0.02f};
 
 // Gyro Bias Covariance Data
-float32_t nu_gu_data[3*3] = {0.00001f, 0, 0,
-							 0,	0.00001f, 0,
-							 0, 0, 0.00001f};
+float32_t nu_gu_data[3*3] = {0.00002f, 0, 0,
+							 0,	0.00002f, 0,
+							 0, 0, 0.00002f};
 
 // Accelerometer Covariance Data
-float32_t nu_av_data[3*3] = {0.5f, 0, 0,
-							 0,	0.5f, 0,
-							 0, 0, 0.5f};
+float32_t nu_av_data[3*3] = {2.0f, 0, 0,
+							 0,	2.0f, 0,
+							 0, 0, 2.0f};
 
 // Accel Bias Covariance Data
-float32_t nu_au_data[3*3] = {0.0005, 0, 0,
-							 0, 0.0005, 0,
-							 0, 0, 0.0005};
+float32_t nu_au_data[3*3] = {0.002f, 0, 0,
+							 0, 0.002f, 0,
+							 0, 0, 0.002f};
 
 /**
  * @brief Initializes the Extended Kalman Filter (EKF) state, covariance,
