@@ -49,6 +49,7 @@
 
 #include "fault_logic.h"
 #include "sd_functions.h"
+#include "csv_replay.h"
 #include "sd_logger.h"
 
 #ifdef PERF_ANALYSIS
@@ -506,6 +507,13 @@ int main(void)
      sd_list_files();
    }
 
+#if CSV_REPLAY_ENABLE
+   /* Load and close the CSV before sd_log_open() takes ownership of FatFS. */
+   if (sd_mount_result != FR_OK || csv_replay_load("REPLAY.CSV") != FR_OK) {
+     Error_Handler();
+   }
+#endif
+
    // Initialize SPI Device Wrapper Libraries
    baroSPI->hspi = &hspi1;
    baroSPI->GPIO_Port = nCS_BARO_A_GPIO_Port;
@@ -710,6 +718,11 @@ int main(void)
 	  PERF_START(1);
 	  	uint32_t iterationStartTime = get_precise_time();
 
+#if CSV_REPLAY_ENABLE
+      csv_replay_sample_t replaySample;
+      if (!csv_replay_next(&replaySample)) Error_Handler();
+#endif
+
 	  	#ifdef PERF_ANALYSIS
 	  	times[0] = iterationStartTime;
 	  	cycles[0] = DWT->CYCCNT;
@@ -725,7 +738,7 @@ int main(void)
 	      }
 
 	      // Launch Pending is set by receiving a RECO Launch Command
-	      if (launchPending) {
+	      if (launchPending && !CSV_REPLAY_ENABLE) {
 	      	launch_procedure(&xPrev, &PPrev, &Q, &R, &Rq, &groundBaro, &groundGPS, &flightBaro, &Rb, &fallbackDR);
 	      	launchPending = false; //  Make sure that this if statement can never be run again
 	      }
@@ -736,18 +749,31 @@ int main(void)
 
 	      // If magnetometer data is ready, gather it.
 		  bool magValid = false;
+#if CSV_REPLAY_ENABLE
+      memcpy(magDataStaging, replaySample.mag, sizeof(magDataStaging));
+      magValid = replaySample.mag_valid;
+      if (magValid && !atomic_load(&magEventCount)) atomic_fetch_add(&magEventCount, 1U);
+#else
 	      if (magDRDY) {
 	      	gather_mag_data();
 	      	magDRDY = false;
 	      	magValid = true;
 	      }
+#endif
 	      // If barometer data is ready, gather it.
 		 bool baroValid = false;
+#if CSV_REPLAY_ENABLE
+      doubleBuffReco[writeIdx].pressure = replaySample.pressure;
+      baroHandler->pressure = replaySample.pressure;
+      baroValid = replaySample.baro_valid;
+      if (baroValid && !atomic_load(&baroEventCount)) atomic_fetch_add(&baroEventCount, 1U);
+#else
 	      if (baroDRDY) {
 	      	gather_baro_data();
 	      	baroDRDY = false;
 	      	baroValid = true;
 	      }
+#endif
 
 	      if (adcDRDY) {
 	      	gather_adc_data();
@@ -757,6 +783,9 @@ int main(void)
 	      // Get GPS Data if its ready
 	      // Check if interval to maintain 20 Hz. (1/20 Hz = 50 ms)
 	      bool gpsValid = false;
+#if CSV_REPLAY_ENABLE
+      gpsValid = replaySample.gps_valid;
+#else
 	      if (get_system_time() - gpsTime > 50) {
 	    	  PERF_START(3);
 	    	  if (extract_gps_data(gpsHandler) == GPS_DATA_VALID) {
@@ -771,6 +800,7 @@ int main(void)
 	    	  }
 	    	  PERF_END(PERF_GATHER_GPS, 3);
 	      }
+#endif
 
 	      // If the resetFilterFlag is set, reset the filter
 	      if (resetFilterFlag) {
@@ -787,29 +817,51 @@ int main(void)
 
 	      // Get data from IMU
 	      PERF_START(4);
+#if CSV_REPLAY_ENABLE
+      memcpy(doubleBuffReco[writeIdx].angularRate, replaySample.gyro, sizeof(replaySample.gyro));
+      memcpy(doubleBuffReco[writeIdx].linAccel, replaySample.accel, sizeof(replaySample.accel));
+#else
 	      getIMUData(imuSPI, imuHandler, doubleBuffReco[writeIdx].angularRate, doubleBuffReco[writeIdx].linAccel);
+#endif
 	      PERF_END(PERF_GATHER_IMU, 4);
 
 	      // Log-only IMU; if init failed, skip it so a dead sensor costs no SPI time.
+#if CSV_REPLAY_ENABLE
+      bool imu2Valid = false;
+#else
 	      bool imu2Valid = imu2Ok &&
 	          lsm6dsv32x_read(&imu2SPI, imu2Data.accel, imu2Data.gyro);
+#endif
 
 
 	      // Barometer Data for filter
+#if !CSV_REPLAY_ENABLE
 	      doubleBuffReco[writeIdx].pressure = baroHandler->pressure; // Due to it simply writing a word it is atomic
+#endif
 
 	      // Temperature Data for logging by FC
 	      doubleBuffReco[writeIdx].temperature = baroHandler->temperature; // Due to it simply writing a word it is atomic
 
 	      // GPS Data for filter
+#if CSV_REPLAY_ENABLE
+      memcpy(llaBuff, replaySample.gps, sizeof(llaBuff));
+      gpsHandler->longitude = replaySample.gps[0];
+      gpsHandler->latitude = replaySample.gps[1];
+      gpsHandler->altitude = replaySample.gps[2];
+#else
 	      llaBuff[0] = gpsHandler->longitude;
 	      llaBuff[1] = gpsHandler->latitude;
 	      llaBuff[2] = gpsHandler->altitude;
+#endif
 	      // magData carries GPS LLA to the FC/log; the EKF reads the real mag
 	      // from magDataStaging (only written by gather_mag_data in this loop).
+#if CSV_REPLAY_ENABLE
+      memcpy(doubleBuffReco[writeIdx].magData, replaySample.gps, sizeof(llaBuff));
+#else
 	      doubleBuffReco[writeIdx].magData[0] = gpsHandler->longitude;
 	      doubleBuffReco[writeIdx].magData[1] = gpsHandler->latitude;
 	      doubleBuffReco[writeIdx].magData[2] = gpsHandler->altitude;
+#endif
 
 	      // Initialize the measurement matrices
 	      arm_mat_init_f32(&aMeas, 3, 1, doubleBuffReco[writeIdx].linAccel);
