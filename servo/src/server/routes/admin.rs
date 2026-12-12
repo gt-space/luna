@@ -63,3 +63,56 @@ pub async fn execute_sql(
 
     Ok(Json(ExecuteSqlResponse { column_names, rows }))
 }
+
+#[cfg(test)]
+mod tests {
+    use ntest::timeout;
+
+    use super::*;
+
+    async fn shared_with_data() -> Shared {
+        let shared = server::Server::new(None).unwrap().shared;
+        shared
+            .database
+            .connection
+            .lock()
+            .await
+            .execute_batch(
+                "CREATE TABLE Things (id INTEGER, name TEXT);
+                 INSERT INTO Things VALUES (1, 'alpha'), (2, 'beta');",
+            )
+            .unwrap();
+        shared
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn execute_sql_returns_column_names_and_rows() {
+        let shared = shared_with_data().await;
+        let request = ExecuteSqlRequest {
+            raw_sql: String::from("SELECT id, name FROM Things ORDER BY id"),
+        };
+
+        let response = execute_sql(State(shared), Json(request)).await.unwrap();
+
+        assert_eq!(response.column_names, ["id", "name"]);
+        assert_eq!(
+            response.rows,
+            vec![
+                vec![serde_json::json!(1), serde_json::json!("alpha")],
+                vec![serde_json::json!(2), serde_json::json!("beta")],
+            ]
+        );
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn execute_sql_reports_invalid_statements() {
+        let shared = shared_with_data().await;
+        let request = ExecuteSqlRequest {
+            raw_sql: String::from("SELECT * FROM TableThatDoesNotExist"),
+        };
+
+        assert!(execute_sql(State(shared), Json(request)).await.is_err());
+    }
+}

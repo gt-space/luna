@@ -671,6 +671,9 @@ pub async fn calibrate(State(shared): State<Shared>) -> server::Result<Json<Cali
 
 #[cfg(test)]
 mod tests {
+    use axum::http::StatusCode;
+    use common::comm::{Computer, SensorType};
+
     use super::*;
 
     const SAMPLE_VALID_MAPPING_NAMES: [&str; 17] = [
@@ -839,5 +842,75 @@ mod tests {
                 )
             }
         }
+    }
+
+    fn mapping(text_id: &str) -> NodeMapping {
+        NodeMapping {
+            text_id: text_id.to_owned(),
+            board_id: String::from("sam-21"),
+            sensor_type: SensorType::Pt,
+            channel: 1,
+            computer: Computer::Flight,
+            max: None,
+            min: None,
+            calibrated_offset: 0.0,
+            powered_threshold: None,
+            normally_closed: None,
+        }
+    }
+
+    #[test]
+    fn is_python_keyword_recognizes_builtins() {
+        assert!(is_python_keyword("len"));
+        assert!(is_python_keyword("print"));
+        assert!(is_python_keyword("zip"));
+    }
+
+    #[test]
+    fn is_python_keyword_ignores_case_and_suffixes() {
+        assert!(!is_python_keyword("LEn"));
+        assert!(!is_python_keyword("len_1"));
+        assert!(!is_python_keyword("my_len"));
+    }
+
+    #[test]
+    fn validate_mapping_identifier_accepts_python_identifiers() {
+        for name in ["PT01", "_private", "go_2_da_store", "input_V"] {
+            assert!(
+                validate_mapping_identifier(&mapping(name)).is_ok(),
+                "{name} should be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_mapping_identifier_rejects_invalid_names() {
+        for name in ["", "1PT", "etc-1", "has space", "len"] {
+            let result = validate_mapping_identifier(&mapping(name));
+            assert!(result.is_err(), "{name} should be rejected");
+            assert!(matches!(
+                result.unwrap_err(),
+                crate::server::error::ServerError::Raw(_, StatusCode::BAD_REQUEST)
+            ));
+        }
+    }
+
+    #[test]
+    fn validate_mappings_accepts_unique_valid_names() {
+        let mappings = vec![mapping("PT01"), mapping("PT02"), mapping("_VALVE")];
+
+        assert!(validate_mappings(&mappings).is_ok());
+    }
+
+    #[test]
+    fn validate_mappings_rejects_duplicate_names() {
+        let mappings = vec![mapping("PT01"), mapping("PT01")];
+
+        let error = validate_mappings(&mappings).unwrap_err();
+
+        assert!(matches!(
+            error,
+            crate::server::error::ServerError::Raw(_, StatusCode::BAD_REQUEST)
+        ));
     }
 }

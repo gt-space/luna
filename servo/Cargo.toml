@@ -25,11 +25,13 @@ rusqlite = { version = "0.30", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
 socket2 = "0.6"
-sqlx = "0.7.3"
 ssh2 = "0.9"
 sysinfo = "0.29"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs"] }
 tower-http = { version = "0.5", features = ["cors"] }
+
+[dev-dependencies]
+ntest = "0.10.0"
 
 [[bin]]
 name = "servo"
