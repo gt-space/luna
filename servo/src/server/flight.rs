@@ -499,3 +499,274 @@ fn format_radio_decode_error(error: VehicleStateCompaqError) -> String {
         _ => format!("{error:?}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::{io::ErrorKind, time::Duration};
+
+    use ntest::timeout;
+
+    #[repr(align(8))]
+    struct AlignedControl([u8; 64]);
+
+    async fn connected_flight() -> (FlightComputer, TcpListener) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let stream = TcpStream::connect(address).await.unwrap();
+        let database = Database::volatile().unwrap();
+
+        (FlightComputer { database, stream }, listener)
+    }
+
+    async fn read_prefixed_message(peer: &mut TcpStream) -> Vec<u8> {
+        let mut length = [0u8; 2];
+        peer.read_exact(&mut length).await.unwrap();
+        let mut bytes = vec![0; u16::from_be_bytes(length) as usize];
+        peer.read_exact(&mut bytes).await.unwrap();
+        bytes
+    }
+
+    #[test]
+    fn cmsg_align_rounds_up_to_word_boundaries() {
+        assert_eq!(cmsg_align(0), 0);
+        assert_eq!(cmsg_align(1), size_of::<usize>());
+        assert_eq!(cmsg_align(size_of::<usize>()), size_of::<usize>());
+        assert_eq!(cmsg_align(size_of::<usize>() + 1), 2 * size_of::<usize>());
+    }
+
+    #[test]
+    fn cmsg_align_is_idempotent() {
+        for length in [1, 7, 16, 33] {
+            let aligned = cmsg_align(length);
+            assert_eq!(cmsg_align(aligned), aligned);
+            assert!(aligned >= length);
+        }
+    }
+
+    #[test]
+    fn cmsg_data_offset_is_the_aligned_header_size() {
+        assert_eq!(cmsg_data_offset(), cmsg_align(size_of::<libc::cmsghdr>()));
+    }
+
+    #[test]
+    fn cmsg_data_offset_is_word_aligned() {
+        assert_eq!(cmsg_data_offset() % size_of::<usize>(), 0);
+    }
+
+    #[test]
+    fn control_with_radio_dscp_selects_radio() {
+        let mut control = AlignedControl([0u8; 64]);
+        let header = control.0.as_mut_ptr().cast::<libc::cmsghdr>();
+
+        unsafe {
+            std::ptr::write(
+                header,
+                libc::cmsghdr {
+                    cmsg_len: (cmsg_data_offset() + 1) as _,
+                    cmsg_level: libc::IPPROTO_IP,
+                    cmsg_type: libc::IP_TOS,
+                },
+            );
+            *control.0.as_mut_ptr().add(cmsg_data_offset()) = RADIO_TELEMETRY_DSCP << 2;
+        }
+
+        assert_eq!(
+            telemetry_source_from_control(
+                control.0.as_mut_ptr().cast(),
+                cmsg_align(cmsg_data_offset() + 1),
+            ),
+            TelemetrySource::Radio
+        );
+    }
+
+    #[test]
+    fn control_without_radio_dscp_selects_umbilical() {
+        let empty = AlignedControl([0u8; 64]);
+        assert_eq!(
+            telemetry_source_from_control(empty.0.as_ptr().cast_mut().cast(), 0),
+            TelemetrySource::Umbilical
+        );
+
+        let mut control = AlignedControl([0u8; 64]);
+        unsafe {
+            std::ptr::write(
+                control.0.as_mut_ptr().cast::<libc::cmsghdr>(),
+                libc::cmsghdr {
+                    cmsg_len: (cmsg_data_offset() + 1) as _,
+                    cmsg_level: libc::IPPROTO_IP,
+                    cmsg_type: libc::IP_TOS,
+                },
+            );
+            *control.0.as_mut_ptr().add(cmsg_data_offset()) = 0;
+        }
+        assert_eq!(
+            telemetry_source_from_control(
+                control.0.as_mut_ptr().cast(),
+                cmsg_align(cmsg_data_offset() + 1),
+            ),
+            TelemetrySource::Umbilical
+        );
+    }
+
+    #[test]
+    fn sockaddr_to_socket_addr_reads_ipv4_addresses() {
+        let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+        storage.ss_family = libc::AF_INET as _;
+        let address = unsafe { &mut *(&mut storage as *mut _ as *mut libc::sockaddr_in) };
+        address.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+        address.sin_port = u16::from_ne_bytes([0x1F, 0x90]);
+
+        let converted = sockaddr_to_socket_addr(&storage, size_of::<libc::sockaddr_in>() as _)
+            .unwrap()
+            .to_string();
+
+        assert_eq!(converted, "127.0.0.1:8080");
+    }
+
+    #[test]
+    fn sockaddr_to_socket_addr_reads_ipv6_addresses() {
+        let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+        storage.ss_family = libc::AF_INET6 as _;
+        let address = unsafe { &mut *(&mut storage as *mut _ as *mut libc::sockaddr_in6) };
+        address.sin6_addr.s6_addr = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+        address.sin6_port = u16::from_ne_bytes([0x1F, 0x90]);
+
+        let converted = sockaddr_to_socket_addr(&storage, size_of::<libc::sockaddr_in6>() as _)
+            .unwrap()
+            .to_string();
+
+        assert_eq!(converted, "[::1]:8080");
+    }
+
+    #[test]
+    fn sockaddr_to_socket_addr_rejects_unknown_families() {
+        let storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+
+        let error = sockaddr_to_socket_addr(&storage, size_of::<libc::sockaddr_storage>() as _)
+            .expect_err("an unspecified family should not convert");
+
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn format_radio_decode_error_marks_schema_mismatches() {
+        let schema_error =
+            VehicleStateCompaqError::Schema(common::comm::VehicleStateSchemaError::TooManyValves);
+        let message = format_radio_decode_error(schema_error);
+
+        assert!(message.starts_with("radio schema mismatch:"));
+        assert!(message.contains("TooManyValves"));
+
+        let message = format_radio_decode_error(VehicleStateCompaqError::PolicyDesynchronized);
+        assert!(message.starts_with("radio schema mismatch:"));
+    }
+
+    #[test]
+    fn format_radio_decode_error_leaves_other_errors_alone() {
+        let error = VehicleStateCompaqError::Serialize(postcard::Error::SerializeBufferFull);
+        let expected = format!("{error:?}");
+
+        assert_eq!(format_radio_decode_error(error), expected);
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn check_closed_is_false_for_an_open_connection() {
+        let (flight, listener) = connected_flight().await;
+        let (_peer, _) = listener.accept().await.unwrap();
+
+        assert!(!flight.check_closed());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn check_closed_is_true_after_the_peer_disconnects() {
+        let (flight, listener) = connected_flight().await;
+        let (peer, _) = listener.accept().await.unwrap();
+        drop(peer);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        assert!(flight.check_closed());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn get_ip_returns_the_peer_address() {
+        let (flight, listener) = connected_flight().await;
+        let (_peer, _) = listener.accept().await.unwrap();
+
+        assert_eq!(flight.get_ip().await.unwrap().to_string(), "127.0.0.1");
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn get_port_returns_the_peer_port() {
+        let (flight, listener) = connected_flight().await;
+        let (_peer, _) = listener.accept().await.unwrap();
+
+        assert_eq!(
+            flight.get_port().await.unwrap(),
+            listener.local_addr().unwrap().port()
+        );
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn send_bytes_writes_a_big_endian_length_prefix() {
+        let (mut flight, listener) = connected_flight().await;
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let payload = b"hello world";
+
+        flight.send_bytes(payload).await.unwrap();
+
+        assert_eq!(read_prefixed_message(&mut peer).await, payload);
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn send_bytes_rejects_messages_larger_than_u16() {
+        let (mut flight, _listener) = connected_flight().await;
+        let payload = vec![0u8; u16::MAX as usize + 1];
+
+        let error = flight.send_bytes(&payload).await.unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn recv_vehicle_state_packet_reads_a_datagram_from_the_source() {
+        let socket = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+        let remote = socket.local_addr().unwrap();
+        let sender = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+        sender.send_to(b"telemetry", remote).unwrap();
+        let mut frame = [0u8; 128];
+        let mut control = [0u8; 128];
+
+        let (size, source, address) =
+            recv_vehicle_state_packet(&socket, &mut frame, &mut control).unwrap();
+
+        assert_eq!(size, b"telemetry".len());
+        assert_eq!(source, TelemetrySource::Umbilical);
+        assert_eq!(address, sender.local_addr().unwrap());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn recv_vehicle_state_packet_reads_empty_datagrams() {
+        let socket = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+        let remote = socket.local_addr().unwrap();
+        let sender = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+        sender.send_to(&[], remote).unwrap();
+        let mut frame = [0u8; 128];
+        let mut control = [0u8; 128];
+
+        let (size, source, _) = recv_vehicle_state_packet(&socket, &mut frame, &mut control)
+            .expect("an empty datagram should still be received");
+
+        assert_eq!(size, 0);
+        assert_eq!(source, TelemetrySource::Umbilical);
+    }
+}

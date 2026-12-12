@@ -348,4 +348,165 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn edit_date_time_replaces_the_output_datetime() {
+        let naive = NaiveDate::from_ymd_opt(2024, 3, 5)
+            .unwrap()
+            .and_hms_opt(7, 8, 9)
+            .unwrap();
+        let mut output = Local
+            .with_ymd_and_hms(2000, 1, 1, 0, 0, 0)
+            .earliest()
+            .unwrap();
+
+        assert!(edit_date_time(naive, &mut output, true));
+        assert_eq!(output.naive_local(), naive);
+    }
+
+    #[test]
+    fn edit_date_time_earliest_and_latest_agree_when_unambiguous() {
+        let naive = NaiveDate::from_ymd_opt(2024, 1, 15)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        let initial = Local
+            .with_ymd_and_hms(2000, 1, 1, 0, 0, 0)
+            .earliest()
+            .unwrap();
+        let mut earliest = initial;
+        let mut latest = initial;
+
+        assert!(edit_date_time(naive, &mut earliest, true));
+        assert!(edit_date_time(naive, &mut latest, false));
+        assert_eq!(earliest, latest);
+        assert_eq!(earliest.naive_local(), naive);
+    }
+
+    #[test]
+    fn edit_time_replaces_only_the_time_component() {
+        let mut output = Local
+            .with_ymd_and_hms(2024, 1, 2, 3, 4, 5)
+            .earliest()
+            .unwrap();
+        let time = NaiveTime::from_hms_opt(12, 30, 45).unwrap();
+
+        assert!(edit_time(time, &mut output, true));
+        assert_eq!(
+            output.date_naive(),
+            NaiveDate::from_ymd_opt(2024, 1, 2).unwrap()
+        );
+        assert_eq!(output.time(), time);
+    }
+
+    #[test]
+    fn edit_time_can_set_midnight() {
+        let mut output = Local
+            .with_ymd_and_hms(2024, 6, 30, 23, 59, 59)
+            .earliest()
+            .unwrap();
+        let midnight = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
+
+        assert!(edit_time(midnight, &mut output, true));
+        assert_eq!(output.time(), midnight);
+    }
+
+    #[test]
+    fn edit_date_replaces_only_the_date_component() {
+        let mut output = Local
+            .with_ymd_and_hms(2024, 1, 2, 3, 4, 5)
+            .earliest()
+            .unwrap();
+        let date = NaiveDate::from_ymd_opt(2025, 7, 4).unwrap();
+
+        assert!(edit_date(date, &mut output, true));
+        assert_eq!(output.date_naive(), date);
+        assert_eq!(output.time(), NaiveTime::from_hms_opt(3, 4, 5).unwrap());
+    }
+
+    #[test]
+    fn edit_date_can_set_leap_day() {
+        let mut output = Local
+            .with_ymd_and_hms(2023, 2, 28, 23, 59, 59)
+            .earliest()
+            .unwrap();
+        let leap_day = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+
+        assert!(edit_date(leap_day, &mut output, true));
+        assert_eq!(output.date_naive(), leap_day);
+        assert_eq!(output.time(), NaiveTime::from_hms_opt(23, 59, 59).unwrap());
+    }
+
+    #[test]
+    fn parse_date_and_time_accepts_supported_formats() {
+        let base = Local
+            .with_ymd_and_hms(1987, 11, 13, 0, 0, 0)
+            .earliest()
+            .unwrap();
+        let mut output = base;
+
+        assert!(parse_date_and_time("Aug 13 1:00pm", &mut output, true));
+        assert_eq!(
+            output.naive_local(),
+            NaiveDate::from_ymd_opt(1987, 8, 13)
+                .unwrap()
+                .and_hms_opt(13, 0, 0)
+                .unwrap()
+        );
+
+        let mut output = base;
+        assert!(parse_date_and_time("02/29/1992 14:00", &mut output, true));
+        assert_eq!(
+            output.naive_local(),
+            NaiveDate::from_ymd_opt(1992, 2, 29)
+                .unwrap()
+                .and_hms_opt(14, 0, 0)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn parse_date_and_time_rejects_invalid_input_without_mutating_output() {
+        let mut output = Local
+            .with_ymd_and_hms(1987, 11, 13, 0, 0, 0)
+            .earliest()
+            .unwrap();
+        let original = output;
+
+        assert!(!parse_date_and_time("not a date", &mut output, true));
+        assert_eq!(output, original);
+    }
+
+    #[test]
+    fn parse_start_empty_defaults_to_midnight_today() {
+        let start = parse_start("").expect("an empty start string should default to today");
+
+        assert_eq!(start.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+        assert!(
+            (Local::now().date_naive() - start.date_naive())
+                .num_days()
+                .abs()
+                <= 1
+        );
+    }
+
+    #[test]
+    fn parse_start_rejects_invalid_datetime() {
+        assert!(parse_start("definitely not a date").is_none());
+    }
+
+    #[test]
+    fn parse_end_empty_defaults_to_the_current_time() {
+        let before = Local::now();
+        let end = parse_end("").expect("an empty end string should default to now");
+        let after = Local::now();
+
+        assert!(end >= before, "parsed end preceded the call");
+        assert!(end <= after, "parsed end followed the call");
+    }
+
+    #[test]
+    fn parse_end_rejects_invalid_datetime() {
+        assert!(parse_end("definitely not a date").is_none());
+    }
 }

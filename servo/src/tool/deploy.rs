@@ -588,3 +588,157 @@ pub fn deploy(args: &ArgMatches) {
         target.deploy(&cache);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn platform_triple_matches_expected_targets() {
+        assert_eq!(Platform::AppleSilicon.triple(), "aarch64-apple-darwin");
+        assert_eq!(
+            Platform::Beaglebone.triple(),
+            "armv7-unknown-linux-gnueabihf"
+        );
+        assert_eq!(Platform::Meerkat.triple(), "x86_64-unknown-linux-gnu");
+    }
+
+    #[test]
+    fn platform_triples_are_nonempty_and_distinct() {
+        let triples = [
+            Platform::AppleSilicon.triple(),
+            Platform::Beaglebone.triple(),
+            Platform::Meerkat.triple(),
+        ];
+
+        assert!(triples.iter().all(|triple| !triple.is_empty()));
+        for (index, first) in triples.iter().enumerate() {
+            for second in triples.iter().skip(index + 1) {
+                assert_ne!(first, second);
+            }
+        }
+    }
+
+    #[test]
+    fn platform_default_login_matches_expected_devices() {
+        assert_eq!(Platform::AppleSilicon.default_login(), ("none", "none"));
+        assert_eq!(Platform::Beaglebone.default_login(), ("debian", "temppwd"));
+        assert_eq!(Platform::Meerkat.default_login(), ("yjsp", "yjspfullscale"));
+    }
+
+    #[test]
+    fn platform_default_login_credentials_are_nonempty() {
+        for platform in [
+            Platform::AppleSilicon,
+            Platform::Beaglebone,
+            Platform::Meerkat,
+        ] {
+            let (user, password) = platform.default_login();
+            assert!(!user.is_empty());
+            assert!(!password.is_empty());
+        }
+    }
+
+    #[test]
+    fn repository_all_contains_every_variant_once() {
+        let all = Repository::all();
+
+        assert_eq!(all.len(), 5);
+        assert!(all.contains(&Repository::Servo));
+        assert!(all.contains(&Repository::Flight));
+        assert!(all.contains(&Repository::Ahrs));
+        assert!(all.contains(&Repository::Gui));
+        assert!(all.contains(&Repository::Sam));
+
+        let mut unique = all.clone();
+        unique.dedup();
+        assert_eq!(unique.len(), all.len());
+    }
+
+    #[test]
+    fn repository_all_has_stable_ordering() {
+        let all = Repository::all();
+
+        assert_eq!(all.first(), Some(&Repository::Servo));
+        assert_eq!(all.last(), Some(&Repository::Sam));
+        assert_eq!(all, Repository::all());
+    }
+
+    #[test]
+    fn repository_remote_maps_every_variant() {
+        assert_eq!(
+            Repository::Ahrs.remote(),
+            "git@github-research.gatech.edu:YJSP/ahrs"
+        );
+        assert_eq!(
+            Repository::Flight.remote(),
+            "git@github-research.gatech.edu:YJSP/flight"
+        );
+        assert_eq!(
+            Repository::Gui.remote(),
+            "git@github-research.gatech.edu:YJSP/fs-gui"
+        );
+        assert_eq!(
+            Repository::Sam.remote(),
+            "git@github-research.gatech.edu:YJSP/fs-sam-software"
+        );
+        assert_eq!(
+            Repository::Servo.remote(),
+            "git@github-research.gatech.edu:YJSP/servo"
+        );
+    }
+
+    #[test]
+    fn repository_remote_urls_are_unique_and_ssh_based() {
+        let remotes: Vec<&str> = Repository::all()
+            .into_iter()
+            .map(Repository::remote)
+            .collect();
+
+        assert!(remotes
+            .iter()
+            .all(|remote| remote.starts_with("git@github-research.gatech.edu:YJSP/")));
+
+        let mut unique = remotes.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), remotes.len());
+    }
+
+    #[test]
+    fn repository_display_uses_directory_names() {
+        assert_eq!(Repository::Ahrs.to_string(), "ahrs");
+        assert_eq!(Repository::Flight.to_string(), "flight");
+        assert_eq!(Repository::Gui.to_string(), "gui");
+        assert_eq!(Repository::Sam.to_string(), "sam");
+        assert_eq!(Repository::Servo.to_string(), "servo");
+    }
+
+    #[test]
+    fn repository_display_matches_part_of_its_remote() {
+        for repository in Repository::all() {
+            assert!(
+                repository.remote().contains(&repository.to_string()),
+                "{} is missing from {}",
+                repository,
+                repository.remote()
+            );
+        }
+    }
+
+    #[test]
+    fn target_new_initializes_identity_fields() {
+        let target = Target::new("sam-01", Repository::Sam, Platform::Beaglebone);
+
+        assert_eq!(target.hostname, "sam-01");
+        assert_eq!(target.repository, Repository::Sam);
+        assert_eq!(target.platform, Platform::Beaglebone);
+    }
+
+    #[test]
+    fn target_new_starts_without_a_session() {
+        let target = Target::new("gui-01", Repository::Gui, Platform::Meerkat);
+
+        assert!(target.session.is_none());
+    }
+}

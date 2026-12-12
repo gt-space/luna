@@ -553,6 +553,12 @@ mod tests {
 
     use super::*;
 
+    use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+    use ntest::timeout;
+
+    static HDF5_FILE_INDEX: AtomicUsize = AtomicUsize::new(0);
+
     #[test]
     fn test_hdf5_file_creation() {
         // Do the same test a few times just cause this does use RNG
@@ -787,5 +793,170 @@ mod tests {
             std::fs::remove_file(path)
                 .expect("You should be able to delete the HDF5 file after closing it ");
         }
+    }
+
+    fn hdf5_path() -> std::path::PathBuf {
+        let index = HDF5_FILE_INDEX.fetch_add(1, AtomicOrdering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "servo-test-export-{}-{index}.hdf5",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn telemetry_source_defaults_to_umbilical() {
+        let query = TelemetrySourceQuery::default();
+
+        assert_eq!(
+            query.telemetry_source().unwrap(),
+            TelemetrySource::Umbilical
+        );
+    }
+
+    #[test]
+    fn telemetry_source_accepts_radio_aliases_and_rejects_unknown_values() {
+        for value in ["radio", "tel"] {
+            let query = TelemetrySourceQuery {
+                source: Some(value.to_owned()),
+            };
+            assert_eq!(query.telemetry_source().unwrap(), TelemetrySource::Radio);
+        }
+
+        let query = TelemetrySourceQuery {
+            source: Some(String::from("ethernet")),
+        };
+        assert!(query.telemetry_source().is_err());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn telemetry_source_stats_are_empty_without_updates() {
+        let telemetry = LiveTelemetry::default();
+        let stats = telemetry_source_stats(&telemetry).await;
+
+        assert!(stats.time_since_update_ms.is_none());
+        assert!(stats.update_rate_hz.is_none());
+        assert!(stats.packet_size_bytes.is_none());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn telemetry_source_stats_reflect_received_packets() {
+        let telemetry = LiveTelemetry::default();
+        server::telemetry::update_live_telemetry(&telemetry, VehicleState::new(), 256).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+
+        let stats = telemetry_source_stats(&telemetry).await;
+
+        assert_eq!(stats.packet_size_bytes, Some(256));
+        assert!(stats.time_since_update_ms.is_some());
+        assert!(stats.update_rate_hz.is_some());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn telemetry_stats_reports_both_sources() {
+        let shared = server::Server::new(None).unwrap().shared;
+        server::telemetry::update_live_telemetry(&shared.telemetry.radio, VehicleState::new(), 64)
+            .await;
+
+        let response = telemetry_stats(State(shared)).await;
+        let value = serde_json::to_value(&*response).unwrap();
+
+        assert_eq!(value["tel"]["packet_size_bytes"], serde_json::json!(64));
+        assert!(value["umbilical"]["packet_size_bytes"].is_null());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn telemetry_stats_is_all_none_on_a_fresh_server() {
+        let shared = server::Server::new(None).unwrap().shared;
+
+        let response = telemetry_stats(State(shared)).await;
+        let value = serde_json::to_value(&*response).unwrap();
+
+        assert!(value["tel"]["packet_size_bytes"].is_null());
+        assert!(value["umbilical"]["packet_size_bytes"].is_null());
+    }
+
+    #[test]
+    fn make_hdf5_file_writes_the_requested_datasets() {
+        let path = hdf5_path();
+        let sensor_names = vec![String::from("PT01")];
+        let valve_names = vec![String::from("VLV01")];
+        let mut state = VehicleState::new();
+        state.sensor_readings.insert(
+            String::from("PT01"),
+            Measurement {
+                value: 12.5,
+                unit: Unit::Psi,
+            },
+        );
+
+        make_hdf5_file(&sensor_names, &valve_names, &[(1.0, state)], &path).unwrap();
+
+        let file = hdf5::File::open(&path).unwrap();
+        let timestamps = file
+            .group("metadata")
+            .unwrap()
+            .dataset("timestamps")
+            .unwrap()
+            .read_raw::<f64>()
+            .unwrap();
+        let readings = file
+            .group("sensors")
+            .unwrap()
+            .group("PT01")
+            .unwrap()
+            .dataset("readings")
+            .unwrap()
+            .read_raw::<f64>()
+            .unwrap();
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(timestamps, vec![1.0]);
+        assert_eq!(readings, vec![12.5]);
+    }
+
+    #[test]
+    #[timeout(5000)]
+    fn make_hdf5_file_uses_a_sentinel_for_missing_sensor_readings() {
+        let path = hdf5_path();
+        let sensor_names = vec![String::from("MISSING")];
+        let valve_names = Vec::<String>::new();
+
+        make_hdf5_file(
+            &sensor_names,
+            &valve_names,
+            &[(2.0, VehicleState::new())],
+            &path,
+        )
+        .unwrap();
+
+        let file = hdf5::File::open(&path).unwrap();
+        let readings = file
+            .group("sensors")
+            .unwrap()
+            .group("MISSING")
+            .unwrap()
+            .dataset("readings")
+            .unwrap()
+            .read_raw::<f64>()
+            .unwrap();
+        let units = file
+            .group("sensors")
+            .unwrap()
+            .group("MISSING")
+            .unwrap()
+            .dataset("units")
+            .unwrap()
+            .read_raw::<i8>()
+            .unwrap();
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(readings, vec![-6942069420.0]);
+        assert_eq!(units, vec![-69]);
     }
 }
