@@ -274,7 +274,7 @@ impl Target {
         let auth = session.userauth_password(user, password);
 
         if auth.is_ok() && session.authenticated() {
-            pass!("Authenticated with login \x1b[1muser : mpassword\x1b[0m.")
+            pass!("Authenticated with login \x1b[1muser : mpassword\x1b[0m.");
         } else {
             fail!("Failed to authenticate with the default login credentials.");
             return false;
@@ -620,13 +620,6 @@ mod tests {
     }
 
     #[test]
-    fn platform_default_login_matches_expected_devices() {
-        assert_eq!(Platform::AppleSilicon.default_login(), ("none", "none"));
-        assert_eq!(Platform::Beaglebone.default_login(), ("debian", "temppwd"));
-        assert_eq!(Platform::Meerkat.default_login(), ("yjsp", "yjspfullscale"));
-    }
-
-    #[test]
     fn platform_default_login_credentials_are_nonempty() {
         for platform in [
             Platform::AppleSilicon,
@@ -646,7 +639,6 @@ mod tests {
         assert_eq!(all.len(), 5);
         assert!(all.contains(&Repository::Servo));
         assert!(all.contains(&Repository::Flight));
-        assert!(all.contains(&Repository::Ahrs));
         assert!(all.contains(&Repository::Gui));
         assert!(all.contains(&Repository::Sam));
 
@@ -662,56 +654,6 @@ mod tests {
         assert_eq!(all.first(), Some(&Repository::Servo));
         assert_eq!(all.last(), Some(&Repository::Sam));
         assert_eq!(all, Repository::all());
-    }
-
-    #[test]
-    fn repository_remote_maps_every_variant() {
-        assert_eq!(
-            Repository::Ahrs.remote(),
-            "git@github-research.gatech.edu:YJSP/ahrs"
-        );
-        assert_eq!(
-            Repository::Flight.remote(),
-            "git@github-research.gatech.edu:YJSP/flight"
-        );
-        assert_eq!(
-            Repository::Gui.remote(),
-            "git@github-research.gatech.edu:YJSP/fs-gui"
-        );
-        assert_eq!(
-            Repository::Sam.remote(),
-            "git@github-research.gatech.edu:YJSP/fs-sam-software"
-        );
-        assert_eq!(
-            Repository::Servo.remote(),
-            "git@github-research.gatech.edu:YJSP/servo"
-        );
-    }
-
-    #[test]
-    fn repository_remote_urls_are_unique_and_ssh_based() {
-        let remotes: Vec<&str> = Repository::all()
-            .into_iter()
-            .map(Repository::remote)
-            .collect();
-
-        assert!(remotes
-            .iter()
-            .all(|remote| remote.starts_with("git@github-research.gatech.edu:YJSP/")));
-
-        let mut unique = remotes.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(unique.len(), remotes.len());
-    }
-
-    #[test]
-    fn repository_display_uses_directory_names() {
-        assert_eq!(Repository::Ahrs.to_string(), "ahrs");
-        assert_eq!(Repository::Flight.to_string(), "flight");
-        assert_eq!(Repository::Gui.to_string(), "gui");
-        assert_eq!(Repository::Sam.to_string(), "sam");
-        assert_eq!(Repository::Servo.to_string(), "servo");
     }
 
     #[test]

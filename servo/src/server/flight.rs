@@ -364,14 +364,16 @@ pub fn receive_vehicle_state(shared: &Shared) -> impl Future<Output = io::Result
                             update_live_telemetry(telemetry.get(source), state, datagram_size)
                                 .await;
                         }
-                        Err(error) => warn!(
-                            "Failed to deserialize {} telemetry: {error}",
-                            match source {
-                                TelemetrySource::Umbilical => "umbilical",
-                                TelemetrySource::Radio => "radio",
-                            }
-                        ),
-                    };
+                        Err(error) => {
+                            warn!(
+                                "Failed to deserialize {} telemetry: {error}",
+                                match source {
+                                    TelemetrySource::Umbilical => "umbilical",
+                                    TelemetrySource::Radio => "radio",
+                                }
+                            );
+                        }
+                    }
                 }
                 Err(error) => {
                     if error.raw_os_error() == Some(libc::EMSGSIZE) {
@@ -614,7 +616,9 @@ mod tests {
     fn sockaddr_to_socket_addr_reads_ipv4_addresses() {
         let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
         storage.ss_family = libc::AF_INET as _;
+        //casts storage to a raw pointer, then to an ipv4 libc::sockaddr_in pointer (direct cast is invalid)
         let address = unsafe { &mut *(&mut storage as *mut _ as *mut libc::sockaddr_in) };
+        //sets the ipv4 address to localhost and the port to 8080
         address.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
         address.sin_port = u16::from_ne_bytes([0x1F, 0x90]);
 
@@ -622,6 +626,7 @@ mod tests {
             .unwrap()
             .to_string();
 
+        //ensures the converted address matches the expected ipv4 address and port
         assert_eq!(converted, "127.0.0.1:8080");
     }
 
