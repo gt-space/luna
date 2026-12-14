@@ -22,7 +22,7 @@ MEMORY
 
     /* ---- RAM, M4 view (alias addresses, RM0399 Table 6) ---- */
     M4_RAM (xrw) :                  ORIGIN = 0x10000000, LENGTH = 48K           /* SRAM1: stack, .data, .bss */
-    LWIP_HEAP (rw) :                ORIGIN = 0x10020000, LENGTH = 32K           /* SRAM2: placed by LWIP_RAM_HEAP_POINTER */
+    LWIP_HEAP (rw) :                ORIGIN = 0x10020000, LENGTH = 32K           /* SRAM2: placed by LWIP_RAM_HEAP_POINTER; MEM_SIZE must be <= LENGTH - 64 (see lwipopts.h) */
     ETH_RX_DESC (rw) :              ORIGIN = 0x10040000, LENGTH = 96            /* SRAM3: 4 Rx descriptors x 24 B */
     ETH_TX_DESC (rw) :              ORIGIN = 0x10040060, LENGTH = 96            /* SRAM3: 4 Tx descriptors x 24 B */
     ETH_RX_POOL (rw) :              ORIGIN = 0x100400C0, LENGTH = 0x7F20        /* SRAM3: Rx pool and rest of SRAM3 */

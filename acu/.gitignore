@@ -5,3 +5,8 @@ Release/
 
 # Eclipse workspace state: per-user and per-machine, not project settings
 .metadata/
+
+# CubeMX LWIP/Target holds project source (lwipopts.h, ethernetif.c, ...).
+# Re-include it: the root .gitignore "target/" rule (cargo) matches it
+# because git ignores case on macOS.
+!Target/
