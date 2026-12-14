@@ -4,7 +4,7 @@
 
 volatile const hw_config_t hw_config __attribute__((section(".hw_config")));
 
-const hw_config_t hw_config_default = {
+static const hw_config_t hw_config_default = {
 	.meta_version = 0,
 	.ipv4 = {192, 168, 1, 50},
 	.u_board_id = 42,

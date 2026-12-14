@@ -6,8 +6,17 @@ MEMORY
     BL_FLASH (rx) :                ORIGIN = 0x08000000, LENGTH = 128K          /* bank 1 sector 0 */
     M4_IMAGE_HEADER_FLASH (rw) :   ORIGIN = 0x08020000, LENGTH = 1K            /* bank 1 sector 1 */
     M4_IMAGE_FLASH (rx) :          ORIGIN = 0x08020400, LENGTH = 256K - 1K     /* bank 1 sectors 1-2 */
-    M7_IMAGE_HEADER_FLASH (rw) :   ORIGIN = 0x08060000, LENGTH = 1K            /* bank 1 sector 3 */
-    M7_IMAGE_FLASH (rx) :          ORIGIN = 0x08060400, LENGTH = 640K - 1K     /* bank 1 sectors 3-7 */
+
+    /* The M7 image must start on a 64 KB boundary (the CM7 boot address option byte keeps
+       only the top 16 bits), and its header sits in the 1K directly before it.
+       0x08070000 is the first such boundary with room for the header inside sector 3, so
+       the M7 shares no sector with the M4 (they are updated independently).
+       The header shares sector 3 with the start of the image. That is safe because an
+       update erases the header first and programs it last, after the image has been
+       written and validated, so the header is never rewritten on its own.
+       The first 63K of sector 3 (0x08060000-0x0806FBFF) is unused. */
+    M7_IMAGE_HEADER_FLASH (rw) :   ORIGIN = 0x0806FC00, LENGTH = 1K            /* bank 1 sector 3 */
+    M7_IMAGE_FLASH (rx) :          ORIGIN = 0x08070000, LENGTH = 576K          /* bank 1 sectors 3-7 */
     HW_CONFIG_FLASH (rw) :         ORIGIN = 0x08100000, LENGTH = 128K          /* bank 2 sector 0 */
     APPLICATION_DEFINED (rw) :     ORIGIN = 0x08120000, LENGTH = 896K          /* bank 2 sectors 1-7 */
 
@@ -48,8 +57,10 @@ __m7_ram_end        = __m7_ram_start + LENGTH(M7_RAM);
 ASSERT(ORIGIN(BL_FLASH) + LENGTH(BL_FLASH) <= ORIGIN(M4_IMAGE_HEADER_FLASH), "Bootloader code overlaps M4 header")
 ASSERT(ORIGIN(M4_IMAGE_HEADER_FLASH) + LENGTH(M4_IMAGE_HEADER_FLASH) <= ORIGIN(M4_IMAGE_FLASH), "M4 header overlaps M4 code")
 ASSERT(ORIGIN(M4_IMAGE_FLASH) % 0x400 == 0, "M4 image start not aligned for VTOR")
-ASSERT(ORIGIN(M7_IMAGE_HEADER_FLASH) + LENGTH(M7_IMAGE_HEADER_FLASH) <= ORIGIN(M7_IMAGE_FLASH), "M7 header overlaps M7 code")
-ASSERT(ORIGIN(M7_IMAGE_FLASH) % 0x400 == 0, "M7 image start not aligned for VTOR")
+ASSERT(ORIGIN(M4_IMAGE_FLASH) + LENGTH(M4_IMAGE_FLASH) <= (ORIGIN(M7_IMAGE_HEADER_FLASH) / 0x20000) * 0x20000, "M4 and M7 must not share a flash sector (128K sectors)")
+ASSERT(ORIGIN(M7_IMAGE_HEADER_FLASH) + LENGTH(M7_IMAGE_HEADER_FLASH) <= ORIGIN(M7_IMAGE_FLASH), "M7 header must come before M7 code and not overlap it")
+ASSERT(ORIGIN(M7_IMAGE_FLASH) % 0x10000 == 0, "M7 image start must be 64 KB aligned for the CM7 boot address option byte")
+ASSERT(ORIGIN(M7_IMAGE_FLASH) + LENGTH(M7_IMAGE_FLASH) <= ORIGIN(HW_CONFIG_FLASH), "M7 code overlaps HW config")
 ASSERT(ORIGIN(HW_CONFIG_FLASH) + LENGTH(HW_CONFIG_FLASH) <= ORIGIN(APPLICATION_DEFINED), "HW config overlaps application defined flash")
 
 ASSERT(ORIGIN(ETH_RX_POOL) % 32 == 0, "Eth Rx pool must be 32-byte aligned")

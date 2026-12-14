@@ -63,7 +63,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+static volatile const image_header_t network_app_image_header __attribute__((section(".m4_img_hdr")));
+static volatile const image_header_t user_app_image_header __attribute__((section(".m7_img_hdr")));
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -155,11 +156,15 @@ int main(void)
   // Validate app
 
   app_validation_result_t m4_result, m7_result;
-  m7_result = validate_app(7);
+  m7_result = validate_app(__m7_img_start, __m7_img_end,
+                           __m7_ram_start, __m7_ram_end,
+                           &user_app_image_header, 7);
   if (m7_result.err != APP_VALIDATION_OK) {
 	  Error_Handler();
   }
-  m4_result = validate_app(4);
+  m4_result = validate_app(__m4_img_start, __m4_img_end,
+                           __m4_ram_start, __m4_ram_end,
+                           &network_app_image_header, 4);
   if (m4_result.err != APP_VALIDATION_OK) {
 	  Error_Handler();
   }
@@ -169,7 +174,10 @@ int main(void)
   }
   MX_IWDG2_Init();
 
-  start_user_application();
+  user_app_start_result_t m7_start_result = start_user_application(__m7_img_start);
+  if (m7_start_result.err != USER_APP_START_OK) {
+	  Error_Handler();
+  }
   jump_to_network_app();
   /* USER CODE END 2 */
 

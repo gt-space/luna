@@ -13,7 +13,8 @@ static void* image_header_open(const char *fname, const char *mode, u8_t is_writ
 
 static void image_header_close(void *handle) {
 	image_header_rx_t *image_header_handle = (image_header_rx_t *) handle;
-	if (!image_header_handle->transfer_complete && image_header_handle->error != IMAGE_HEADER_RX_ERR_NONE) {
+	// Only flag an incomplete transfer if nothing more specific is already recorded
+	if (!image_header_handle->transfer_complete && image_header_handle->error == IMAGE_HEADER_RX_ERR_NONE) {
 		image_header_handle->error = IMAGE_HEADER_RX_ERR_INCOMPLETE;
 	}
 	image_header_handle->ok = image_header_handle->transfer_complete && image_header_handle->error == IMAGE_HEADER_RX_ERR_NONE;

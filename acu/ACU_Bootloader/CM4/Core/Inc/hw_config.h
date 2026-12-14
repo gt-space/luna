@@ -41,7 +41,6 @@ typedef struct {
 } hw_config_validation_result_t;
 
 extern volatile const hw_config_t hw_config;
-extern const hw_config_t hw_config_default;
 
 /**
  * Performs a single attempt of reading carrier board EEPROM and storing info into hw_config.

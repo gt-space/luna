@@ -1,7 +1,5 @@
 #include "bl_jump.h"
-
-volatile const image_header_t network_app_image_header __attribute__((section(".m4_img_hdr")));
-volatile const image_header_t user_app_image_header __attribute__((section(".m7_img_hdr")));
+#include "crc32.h"
 
 static void reset_mpu(void) {
 	HAL_MPU_Disable();
@@ -42,10 +40,6 @@ static void __attribute__((noreturn)) start_network_app(uint32_t sp, uint32_t pc
 void jump_to_network_app(void) {
 	__disable_irq(); // PRIMASK. Prevents any interrupt from being handled by CPU
 
-	volatile uint32_t *vector_table = (volatile uint32_t *) __m4_img_start;
-	uint32_t network_app_msp = vector_table[0];
-	uint32_t network_app_rst_handler = vector_table[1];
-
     /* Hard reset of the whole Ethernet peripheral (RM0399 9.7.28, RCC_AHB1RSTR
      * bit 15 ETH1MACRST): every Ethernet register, DMA included, returns to its
      * power-on value. No graceful stop (RM0399 61.9.5) first: any frame in
@@ -55,8 +49,11 @@ void jump_to_network_app(void) {
      */
     __HAL_RCC_ETH1MAC_FORCE_RESET();
     __HAL_RCC_ETH1MAC_RELEASE_RESET();
+
+    // Hard reset of the I2C1 peripheral
 	__HAL_RCC_I2C1_FORCE_RESET();
 	__HAL_RCC_I2C1_RELEASE_RESET();
+
     /* Device memory: accesses to the same peripheral arrive in program order,
      * and a read must be answered by the RCC itself. So once this read returns,
      * the RELEASE write has reached the RCC. The DSB makes the core wait for
@@ -65,6 +62,9 @@ void jump_to_network_app(void) {
     (void)RCC->AHB1RSTR;
     __DSB();
 
+	volatile uint32_t *vector_table = (volatile uint32_t *) __m4_img_start;
+	uint32_t network_app_msp = vector_table[0];
+	uint32_t network_app_rst_handler = vector_table[1];
 
 	for (uint32_t i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++) {
 	    NVIC->ICER[i] = 0xFFFFFFFF; /* disable every interrupt in this group of 32 */
@@ -91,73 +91,41 @@ void jump_to_network_app(void) {
 	start_network_app(network_app_msp, network_app_rst_handler);
 }
 
-uint32_t crc32(const uint8_t *data, uint32_t num_bytes) {
-    uint32_t crc = 0xFFFFFFFFU;
-
-    for (uint32_t i = 0; i < num_bytes; i++) {
-        crc ^= data[i];
-        for (uint8_t bit = 0; bit < 8; bit++) {
-        	crc = (crc >> 1) ^ (0xEDB88320U & -(crc & 1U));
-        }
-    }
-
-    return ~crc;
-}
-
 /**
  * Must be called before jump_to_network_app
  */
-app_validation_result_t validate_app(uint8_t core) {
+app_validation_result_t validate_app(
+	const uint8_t *img_start,
+	const uint8_t *img_end,
+	const uint8_t *ram_start,
+	const uint8_t *ram_end,
+	volatile const image_header_t *image_header,
+	const uint8_t core
+)
+{
 	if (core != 4 && core != 7) return (app_validation_result_t){INVALID_CORE_ARG, (uint32_t) core};
 
-	image_header_t image_header;
-	volatile uint32_t *vector_table;
-	uint32_t msp;
-	uint32_t reset_handler_addr;
-	uint32_t img_start, img_end;
-	uint32_t ram_start, ram_end;
-
-	if (core == 4) {
-		image_header = network_app_image_header;
-		vector_table = (volatile uint32_t *) __m4_img_start;
-		/*
-		 * Needs to be stored outside of stack. M7 does not because the bootloader
-		 * does not jump to the user application. MSP stored in static space for convenience.
-		 */
-		ram_start = (uint32_t) __m4_ram_start;
-		ram_end = (uint32_t) __m4_ram_end;
-		img_start = (uint32_t)__m4_img_start;
-		img_end = (uint32_t) __m4_img_end;
-
-	} else {
-		image_header = user_app_image_header;
-		vector_table = (volatile uint32_t *) __m7_img_start;
-		ram_start = (uint32_t) __m7_ram_start;
-		ram_end = (uint32_t) __m7_ram_end;
-		img_start = (uint32_t) __m7_img_start;
-		img_end = (uint32_t)__m7_img_end;
-	}
-
-	msp = (uint32_t) vector_table[0];
-	reset_handler_addr = (uint32_t) vector_table[1];
+	volatile uint32_t *vector_table = (volatile uint32_t *) img_start;
+	const uint32_t msp = (uint32_t) vector_table[0];
+	const uint32_t reset_handler_addr = (uint32_t) vector_table[1];
 
 	if (
-		((image_header.magic >> 24) & 0xFF) != 'y' ||
-		((image_header.magic >> 16) & 0xFF) != 'j' ||
-		((image_header.magic >> 8) & 0xFF) != 's' ||
-		(image_header.magic & 0xFF) != core + '0'
-	) return (app_validation_result_t){INVALID_APP_MAGIC, image_header.magic};
+		((image_header->magic >> 24) & 0xFF) != 'y' ||
+		((image_header->magic >> 16) & 0xFF) != 'j' ||
+		((image_header->magic >> 8) & 0xFF) != 's' ||
+		(image_header->magic & 0xFF) != core + '0'
+	) return (app_validation_result_t){INVALID_APP_MAGIC, image_header->magic};
 
-	if (image_header.image_size_bytes == 0 || image_header.image_size_bytes > img_end - img_start) {
-		return (app_validation_result_t){IMG_SIZE_OUT_OF_RANGE, image_header.image_size_bytes};
+	if (image_header->image_size_bytes == 0 || image_header->image_size_bytes > (uint32_t) img_end - (uint32_t) img_start) {
+		return (app_validation_result_t){IMG_SIZE_OUT_OF_RANGE, image_header->image_size_bytes};
 	}
 
-	uint32_t calculated_crc = crc32((const uint8_t *) img_start, image_header.image_size_bytes);
-	if (image_header.image_crc != calculated_crc) {
+	uint32_t calculated_crc = crc32(img_start, image_header->image_size_bytes);
+	if (image_header->image_crc != calculated_crc) {
 		return (app_validation_result_t){CRC_MISMATCH, calculated_crc};
 	}
 
-	if (msp <= ram_start || msp > ram_end) {
+	if (msp <= (uint32_t) ram_start || msp > (uint32_t) ram_end) {
 		return (app_validation_result_t){MSP_OUT_OF_RANGE, msp};
 	}
 
@@ -172,14 +140,47 @@ app_validation_result_t validate_app(uint8_t core) {
 		return (app_validation_result_t){RESET_HANDLER_NOT_THUMB, reset_handler_addr};
 	}
 
-	if (reset_handler_addr < img_start || reset_handler_addr >= img_start + image_header.image_size_bytes) {
+	if (reset_handler_addr < (uint32_t) img_start ||reset_handler_addr >= (uint32_t) img_start + image_header->image_size_bytes) {
 		return (app_validation_result_t){RESET_HANDLER_OUT_OF_RANGE, reset_handler_addr};
 	}
 
 	return (app_validation_result_t){APP_VALIDATION_OK, 0};
 }
 
-void start_user_application(void) {
+/**
+ * Releases the M7 so it boots the user application at img_start.
+ * Call only after validate_app() has passed for the M7 image.
+ *
+ * The M7 boots from the address in the BOOT_CM7_ADD0 option byte (used while the
+ * BOOT0 pin is low). That option byte stores only the top 16 bits of the address,
+ * so img_start must be 64 KB aligned and must match it. Releasing the M7 with any
+ * other address would make it fetch its vector table from the wrong place, so
+ * every check below runs before the release.
+ */
+user_app_start_result_t start_user_application(const uint8_t *img_start) {
+	const uint32_t boot_addr = (uint32_t) img_start;
 
+	// Option byte BCM7 = 1 means the M7 already started at power-up, so it is not ours to release.
+	if ((FLASH->OPTSR_CUR & FLASH_OPTSR_BCM7) != 0U) {
+		return (user_app_start_result_t){M7_BOOTS_AT_RESET, FLASH->OPTSR_CUR};
+	}
+
+	// BOOT_C1 is cleared only by a system reset; set already means the M7 was released before.
+	if ((RCC->GCR & RCC_GCR_BOOT_C1) != 0U) {
+		return (user_app_start_result_t){M7_ALREADY_RELEASED, RCC->GCR};
+	}
+
+	if ((boot_addr & 0xFFFFU) != 0U) {
+		return (user_app_start_result_t){M7_BOOT_ADDR_NOT_ALIGNED, boot_addr};
+	}
+
+	const uint32_t option_boot_addr = (FLASH->BOOT7_CUR & FLASH_BOOT7_BCM7_ADD0) << 16;
+	if (option_boot_addr != boot_addr) {
+		return (user_app_start_result_t){M7_BOOT_ADDR_MISMATCH, option_boot_addr};
+	}
+
+	HAL_RCCEx_EnableBootCore(RCC_BOOT_C1);
+
+	return (user_app_start_result_t){USER_APP_START_OK, 0};
 }
 

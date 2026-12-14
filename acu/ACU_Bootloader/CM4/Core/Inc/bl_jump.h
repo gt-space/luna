@@ -49,7 +49,8 @@ typedef enum {
 	MSP_OUT_OF_RANGE,
 	MSP_NOT_ALIGNED,
 	RESET_HANDLER_NOT_THUMB,
-	RESET_HANDLER_OUT_OF_RANGE
+	RESET_HANDLER_OUT_OF_RANGE,
+	INVALID_REGION_ARG
 } app_validation_err_code_t;
 
 typedef struct {
@@ -57,13 +58,35 @@ typedef struct {
 	uint32_t bad_val;
 } app_validation_result_t;
 
-app_validation_result_t validate_app(uint8_t core);
+/**
+ * Checks the image in [img_start, img_end) against its header before it is started.
+ * ram_start/ram_end bound the initial stack pointer. core is 4 or 7 and must
+ * match the last character of the header's magic.
+ */
+app_validation_result_t validate_app(
+	const uint8_t *img_start,
+	const uint8_t *img_end,
+	const uint8_t *ram_start,
+	const uint8_t *ram_end,
+	volatile const image_header_t *image_header,
+	const uint8_t core
+);
 
-void start_user_application(void);
+typedef enum {
+	USER_APP_START_OK,
+	M7_BOOTS_AT_RESET,        /* option byte BCM7 = 1: M7 already running, set it to 0 */
+	M7_ALREADY_RELEASED,      /* start_user_application() already called since reset */
+	M7_BOOT_ADDR_NOT_ALIGNED, /* image start is not on a 64 KB boundary */
+	M7_BOOT_ADDR_MISMATCH     /* BOOT_CM7_ADD0 option byte does not point at the image */
+} user_app_start_err_code_t;
+
+typedef struct {
+	user_app_start_err_code_t err;
+	uint32_t bad_val;
+} user_app_start_result_t;
+
+user_app_start_result_t start_user_application(const uint8_t *img_start);
 
 void jump_to_network_app(void);
-
-uint32_t crc32(const uint8_t *data, uint32_t num_bytes);
-
 
 #endif /* INC_BL_JUMP_H_ */
