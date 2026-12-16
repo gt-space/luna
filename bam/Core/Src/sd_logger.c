@@ -29,6 +29,10 @@ static uint8_t ring[LOG_RING_BYTES] __attribute__((aligned(4)));
 static uint32_t ring_head;  // bytes ever queued (wraps at 2^32, a multiple of the ring)
 static uint32_t ring_tail;  // bytes ever handed to the card; multiple of 512
 static uint32_t seq;
+static FIL fatfs_log_file;
+static bool fatfs_log_open;
+static bool fatfs_log_failed;
+static uint32_t fatfs_log_records_since_sync;
 
 static log_frag_t frags[LOG_MAX_FRAGS];
 static uint32_t frag_count;
@@ -118,6 +122,94 @@ FRESULT sd_log_open(void)
   frag_pos = 0U;
   log_state = LOG_NEED_BEGIN;
   return FR_OK;
+}
+
+FRESULT sd_log_fatfs_open(void)
+{
+  char name[16];
+  FILINFO info;
+  uint32_t n;
+  FRESULT res;
+
+  if (fatfs_log_open) {
+    return FR_INVALID_OBJECT;
+  }
+
+  for (n = 1U; n < 100000U; n++) {
+    snprintf(name, sizeof name, "0:/BAM%05lu.BIN", (unsigned long)n);
+    res = f_stat(name, &info);
+    if (res == FR_NO_FILE) {
+      break;
+    }
+    if (res != FR_OK) {
+      return res;
+    }
+  }
+  if (n == 100000U) {
+    return FR_TOO_MANY_OPEN_FILES;
+  }
+
+  res = f_open(&fatfs_log_file, name, FA_CREATE_NEW | FA_WRITE);
+  if (res != FR_OK) {
+    return res;
+  }
+
+  seq = 0U;
+  fatfs_log_records_since_sync = 0U;
+  fatfs_log_failed = false;
+  fatfs_log_open = true;
+  return FR_OK;
+}
+
+FRESULT sd_log_fatfs_record(const reco_message_t *state, const sd_log_imu2_t *imu2,
+                            uint32_t time_ms, uint32_t flags)
+{
+  sd_log_record_t rec;
+  UINT bytes_written = 0U;
+  FRESULT res;
+
+  if (!fatfs_log_open || state == NULL || imu2 == NULL) {
+    return FR_INVALID_OBJECT;
+  }
+  if (fatfs_log_failed) {
+    return FR_DISK_ERR;
+  }
+
+  rec.magic = SD_LOG_MAGIC;
+  rec.seq = seq++;
+  rec.time_ms = time_ms;
+  rec.flags = flags;
+  rec.state = *state;
+  rec.imu2 = *imu2;
+
+  res = f_write(&fatfs_log_file, &rec, sizeof rec, &bytes_written);
+  if (res != FR_OK || bytes_written != sizeof rec) {
+    fatfs_log_failed = true;
+    return res != FR_OK ? res : FR_DISK_ERR;
+  }
+
+  if (++fatfs_log_records_since_sync >= 32U) {
+    res = f_sync(&fatfs_log_file);
+    if (res != FR_OK) {
+      fatfs_log_failed = true;
+      return res;
+    }
+    fatfs_log_records_since_sync = 0U;
+  }
+  return FR_OK;
+}
+
+FRESULT sd_log_fatfs_close(void)
+{
+  FRESULT res;
+
+  if (!fatfs_log_open) {
+    return FR_OK;
+  }
+
+  res = f_close(&fatfs_log_file);
+  fatfs_log_open = false;
+  return res;
 }
 
 void sd_log_record(const reco_message_t *state, const sd_log_imu2_t *imu2,

@@ -54,6 +54,16 @@ extern volatile uint32_t sd_log_dropped;
  *  Blocking (erase can take seconds). Call once after sd_mount(). */
 FRESULT sd_log_open(void);
 
+/** Open a new BAM file through FatFS for CSV replay mode. */
+FRESULT sd_log_fatfs_open(void);
+
+/** Write one BAM record through FatFS. Call sd_log_fatfs_close() at EOF. */
+FRESULT sd_log_fatfs_record(const reco_message_t *state, const sd_log_imu2_t *imu2,
+                            uint32_t time_ms, uint32_t flags);
+
+/** Flush and close the FatFS replay log. */
+FRESULT sd_log_fatfs_close(void);
+
 /** Queue one completed sample. Never touches the card. */
 void sd_log_record(const reco_message_t *state, const sd_log_imu2_t *imu2,
                    uint32_t time_ms, uint32_t flags);

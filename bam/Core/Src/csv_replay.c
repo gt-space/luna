@@ -12,24 +12,24 @@ typedef struct {
   int pressure, time_ms, baro_valid, mag_valid, gps_valid;
 } csv_columns_t;
 
-static csv_replay_sample_t samples[CSV_REPLAY_MAX_SAMPLES];
-static uint32_t sample_count;
-static uint32_t sample_index;
+static FIL replay_file;
+static bool replay_file_open;
+static csv_columns_t replay_columns;
 
 static void columns_init(csv_columns_t *c)
 {
   memset(c, 0xFF, sizeof(*c));
 }
 
-static int column_index(const csv_columns_t *c, const char *name)
+static int column_index(const char *name)
 {
-#define MATCH(field, label) if (strcmp(name, label) == 0) return c->field
-  MATCH(accel[0], "accel0"); MATCH(accel[1], "accel1"); MATCH(accel[2], "accel2");
-  MATCH(gyro[0], "gyro0"); MATCH(gyro[1], "gyro1"); MATCH(gyro[2], "gyro2");
-  MATCH(mag[0], "mag0"); MATCH(mag[1], "mag1"); MATCH(mag[2], "mag2");
-  MATCH(gps[0], "gps_lon"); MATCH(gps[1], "gps_lat"); MATCH(gps[2], "gps_alt");
-  MATCH(pressure, "pressure"); MATCH(time_ms, "time_ms");
-  MATCH(baro_valid, "baroV"); MATCH(mag_valid, "magV"); MATCH(gps_valid, "gpsV");
+#define MATCH(label) if (strcmp(name, label) == 0) return 0
+  MATCH("accel0"); MATCH("accel1"); MATCH("accel2");
+  MATCH("gyro0"); MATCH("gyro1"); MATCH("gyro2");
+  MATCH("mag0"); MATCH("mag1"); MATCH("mag2");
+  MATCH("gps_lon"); MATCH("gps_lat"); MATCH("gps_alt");
+  MATCH("pressure"); MATCH("time_ms");
+  MATCH("baroV"); MATCH("magV"); MATCH("gpsV");
 #undef MATCH
   return COL_MISSING;
 }
@@ -52,95 +52,118 @@ static bool read_vector(char **fields, uint32_t count, const int indexes[3], flo
 
 FRESULT csv_replay_load(const char *path)
 {
-  FIL file;
   char line[CSV_REPLAY_LINE_SIZE];
-  csv_columns_t columns;
-  FRESULT result = f_open(&file, path, FA_READ);
-  sample_count = sample_index = 0U;
-  if (result != FR_OK) return result;
+  FRESULT result;
 
-  if (f_gets(line, sizeof(line), &file) == NULL) {
-    f_close(&file);
+  if (replay_file_open) {
+    f_close(&replay_file);
+    replay_file_open = false;
+  }
+
+  result = f_open(&replay_file, path, FA_READ);
+  if (result != FR_OK) return result;
+  replay_file_open = true;
+
+  if (f_gets(line, sizeof(line), &replay_file) == NULL) {
+    f_close(&replay_file);
+    replay_file_open = false;
     return FR_INVALID_OBJECT;
   }
 
-  columns_init(&columns);
+  columns_init(&replay_columns);
   char *save;
   char *field = strtok_r(line, ",\r\n", &save);
   uint32_t col = 0U;
   while (field != NULL && col < CSV_REPLAY_MAX_COLUMNS) {
-    int index = column_index(&columns, field);
+    int index = column_index(field);
     if (index != COL_MISSING) {
       /* Store recognized column positions by named header. */
-      if (strcmp(field, "accel0") == 0) columns.accel[0] = (int)col;
-      else if (strcmp(field, "accel1") == 0) columns.accel[1] = (int)col;
-      else if (strcmp(field, "accel2") == 0) columns.accel[2] = (int)col;
-      else if (strcmp(field, "gyro0") == 0) columns.gyro[0] = (int)col;
-      else if (strcmp(field, "gyro1") == 0) columns.gyro[1] = (int)col;
-      else if (strcmp(field, "gyro2") == 0) columns.gyro[2] = (int)col;
-      else if (strcmp(field, "mag0") == 0) columns.mag[0] = (int)col;
-      else if (strcmp(field, "mag1") == 0) columns.mag[1] = (int)col;
-      else if (strcmp(field, "mag2") == 0) columns.mag[2] = (int)col;
-      else if (strcmp(field, "gps_lon") == 0) columns.gps[0] = (int)col;
-      else if (strcmp(field, "gps_lat") == 0) columns.gps[1] = (int)col;
-      else if (strcmp(field, "gps_alt") == 0) columns.gps[2] = (int)col;
-      else if (strcmp(field, "pressure") == 0) columns.pressure = (int)col;
-      else if (strcmp(field, "time_ms") == 0) columns.time_ms = (int)col;
-      else if (strcmp(field, "baroV") == 0) columns.baro_valid = (int)col;
-      else if (strcmp(field, "magV") == 0) columns.mag_valid = (int)col;
-      else if (strcmp(field, "gpsV") == 0) columns.gps_valid = (int)col;
+      if (strcmp(field, "accel0") == 0) replay_columns.accel[0] = (int)col;
+      else if (strcmp(field, "accel1") == 0) replay_columns.accel[1] = (int)col;
+      else if (strcmp(field, "accel2") == 0) replay_columns.accel[2] = (int)col;
+      else if (strcmp(field, "gyro0") == 0) replay_columns.gyro[0] = (int)col;
+      else if (strcmp(field, "gyro1") == 0) replay_columns.gyro[1] = (int)col;
+      else if (strcmp(field, "gyro2") == 0) replay_columns.gyro[2] = (int)col;
+      else if (strcmp(field, "mag0") == 0) replay_columns.mag[0] = (int)col;
+      else if (strcmp(field, "mag1") == 0) replay_columns.mag[1] = (int)col;
+      else if (strcmp(field, "mag2") == 0) replay_columns.mag[2] = (int)col;
+      else if (strcmp(field, "gps_lon") == 0) replay_columns.gps[0] = (int)col;
+      else if (strcmp(field, "gps_lat") == 0) replay_columns.gps[1] = (int)col;
+      else if (strcmp(field, "gps_alt") == 0) replay_columns.gps[2] = (int)col;
+      else if (strcmp(field, "pressure") == 0) replay_columns.pressure = (int)col;
+      else if (strcmp(field, "time_ms") == 0) replay_columns.time_ms = (int)col;
+      else if (strcmp(field, "baroV") == 0) replay_columns.baro_valid = (int)col;
+      else if (strcmp(field, "magV") == 0) replay_columns.mag_valid = (int)col;
+      else if (strcmp(field, "gpsV") == 0) replay_columns.gps_valid = (int)col;
     }
     col++;
     field = strtok_r(NULL, ",\r\n", &save);
   }
 
-  if (columns.accel[0] < 0 || columns.gyro[0] < 0 || columns.pressure < 0 ||
-      columns.time_ms < 0) {
-    f_close(&file);
+  if (replay_columns.accel[0] < 0 || replay_columns.accel[1] < 0 || replay_columns.accel[2] < 0 ||
+      replay_columns.gyro[0] < 0 || replay_columns.gyro[1] < 0 || replay_columns.gyro[2] < 0 ||
+      replay_columns.pressure < 0 || replay_columns.time_ms < 0) {
+    f_close(&replay_file);
+    replay_file_open = false;
     return FR_INVALID_PARAMETER;
   }
 
-  while (sample_count < CSV_REPLAY_MAX_SAMPLES && f_gets(line, sizeof(line), &file) != NULL) {
-    char *fields[CSV_REPLAY_MAX_COLUMNS] = {0};
-    uint32_t n = 0U;
-    field = strtok_r(line, ",\r\n", &save);
-    while (field != NULL && n < CSV_REPLAY_MAX_COLUMNS) {
-      fields[n++] = field;
-      field = strtok_r(NULL, ",\r\n", &save);
-    }
+  return FR_OK;
+}
 
-    csv_replay_sample_t s = {0};
-    float time_value;
-    if (!read_vector(fields, n, columns.accel, s.accel) ||
-        !read_vector(fields, n, columns.gyro, s.gyro) ||
-        !read_float(fields, n, columns.pressure, &s.pressure)) {
-      result = FR_INVALID_PARAMETER;
-      break;
-    }
-    if (!read_float(fields, n, columns.time_ms, &time_value)) { result = FR_INVALID_PARAMETER; break; }
-    s.time_ms = (uint32_t)time_value;
-    s.mag_valid = read_vector(fields, n, columns.mag, s.mag);
-    s.gps_valid = read_vector(fields, n, columns.gps, s.gps);
-    float valid;
-    if (columns.mag_valid >= 0 && read_float(fields, n, columns.mag_valid, &valid)) s.mag_valid = s.mag_valid && (valid != 0.0f);
-    if (columns.gps_valid >= 0 && read_float(fields, n, columns.gps_valid, &valid)) s.gps_valid = s.gps_valid && (valid != 0.0f);
-    s.baro_valid = true;
-    if (columns.baro_valid >= 0 && read_float(fields, n, columns.baro_valid, &valid)) s.baro_valid = valid != 0.0f;
-    samples[sample_count++] = s;
+FRESULT csv_replay_close(void)
+{
+  if (!replay_file_open) {
+    return FR_OK;
   }
 
-  FRESULT close_result = f_close(&file);
-  if (result == FR_OK) result = close_result;
-  if (sample_count == 0U && result == FR_OK) result = FR_INVALID_PARAMETER;
+  FRESULT result = f_close(&replay_file);
+  replay_file_open = false;
   return result;
 }
 
 bool csv_replay_next(csv_replay_sample_t *sample)
 {
-  if (sample_count == 0U || sample == NULL) return false;
-  if (sample_index >= sample_count) sample_index = 0U;
-  *sample = samples[sample_index++];
+  char line[CSV_REPLAY_LINE_SIZE];
+  char *fields[CSV_REPLAY_MAX_COLUMNS] = {0};
+  uint32_t n = 0U;
+  char *save;
+  char *field;
+  float time_value;
+  float valid;
+
+  if (!replay_file_open || sample == NULL) return false;
+  if (f_gets(line, sizeof(line), &replay_file) == NULL) {
+    (void)csv_replay_close();
+    return false;
+  }
+
+  field = strtok_r(line, ",\r\n", &save);
+  while (field != NULL && n < CSV_REPLAY_MAX_COLUMNS) {
+    fields[n++] = field;
+    field = strtok_r(NULL, ",\r\n", &save);
+  }
+
+  csv_replay_sample_t parsed = {0};
+  if (!read_vector(fields, n, replay_columns.accel, parsed.accel) ||
+      !read_vector(fields, n, replay_columns.gyro, parsed.gyro) ||
+      !read_float(fields, n, replay_columns.pressure, &parsed.pressure) ||
+      !read_float(fields, n, replay_columns.time_ms, &time_value)) {
+    (void)csv_replay_close();
+    return false;
+  }
+
+  parsed.time_ms = (uint32_t)time_value;
+  parsed.mag_valid = read_vector(fields, n, replay_columns.mag, parsed.mag);
+  parsed.gps_valid = read_vector(fields, n, replay_columns.gps, parsed.gps);
+  if (replay_columns.mag_valid >= 0 && read_float(fields, n, replay_columns.mag_valid, &valid))
+    parsed.mag_valid = parsed.mag_valid && (valid != 0.0f);
+  if (replay_columns.gps_valid >= 0 && read_float(fields, n, replay_columns.gps_valid, &valid))
+    parsed.gps_valid = parsed.gps_valid && (valid != 0.0f);
+  parsed.baro_valid = true;
+  if (replay_columns.baro_valid >= 0 && read_float(fields, n, replay_columns.baro_valid, &valid))
+    parsed.baro_valid = valid != 0.0f;
+
+  *sample = parsed;
   return true;
 }
-
-uint32_t csv_replay_count(void) { return sample_count; }
