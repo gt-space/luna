@@ -8,4 +8,5 @@
 /Flight Replay/
 /graphify-out/
 /tools/**
+.vscode/**
 !/tools/bamlog_to_csv.py
