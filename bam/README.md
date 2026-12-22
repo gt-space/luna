@@ -1,6 +1,6 @@
 # Bombus Avionics Module (BAM)
 
-BAM is a Luna test-vehicle avionics project built to exercise the navigation
+BAM is a YJSP project to fly on BOMBUS (TIAT II) built to exercise the navigation
 filter and collect flight sensor data. It runs on an STM32H573RITx and gathers
 inertial, magnetic, barometric, and GPS measurements so the MEKF's attitude,
 position, velocity, and altitude estimates can be evaluated against real
