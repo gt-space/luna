@@ -21,11 +21,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "MS5611.h"
-#include "ASM330LHGB1.h"
-#include "LIS2MDL.h"
-#include "SPI_Device.h"
-#include "comms.h"
+#include "../Inc/MS5611.h"        // made changes to include path // rnalamalapu3
+#include "../Inc/ASM330LHGB1.h"
+#include "../Inc/LIS2MDL.h"
+#include "../Inc/SPI_Device.h"
+#include "../Inc/comms.h"
 
 #include "stdio.h"
 #include "stdbool.h"
@@ -41,7 +41,7 @@
 #include "../EKF/Inc/ekf.h"
 #include "../EKF/Inc/tests.h"
 
-#include "../CControl/ccontrol.h"
+#include "../CControl/ccontrol.h"     // currently not included... // rnalamalapu3
 #include "stdatomic.h"
 
 #include "fault_logic.h"
