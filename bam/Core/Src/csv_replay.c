@@ -1,5 +1,7 @@
 #include "csv_replay.h"
 
+#ifdef CSV_REPLAY_ENABLE
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -167,3 +169,5 @@ bool csv_replay_next(csv_replay_sample_t *sample)
   *sample = parsed;
   return true;
 }
+
+#endif /* CSV_REPLAY_ENABLE */

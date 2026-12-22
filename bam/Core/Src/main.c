@@ -49,8 +49,11 @@
 
 #include "fault_logic.h"
 #include "sd_functions.h"
-#include "csv_replay.h"
 #include "sd_logger.h"
+
+#ifdef CSV_REPLAY_ENABLE
+#include "csv_replay.h"
+#endif
 
 #ifdef PERF_ANALYSIS
 #include "performance.h"
