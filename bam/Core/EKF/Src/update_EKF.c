@@ -28,9 +28,9 @@ bool drougeChuteCheck(float32_t deltaAlt, uint32_t* altStart, uint32_t currentTi
 	uint32_t now = currentTime;
 
 	// deltaAlt is the altitude between the previous and current iteration
-	if (deltaAlt < 0) {
+	if (deltaAlt < -1.0f) {
 		// Start the timer for three seconds when the timer hasn't started
-		// and the altitude is decreasing
+		// and the altitude is decreasing 
 		if (*altStart == UINT32_MAX) {
 			*altStart = now;
 		}
@@ -174,7 +174,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 	float32_t vn = xPrev->pData[7];
 	float32_t ve = xPrev->pData[8];
 
-	// Fill the components of the state vector defined with the values from
+	// Fill the components of the state vector defined with the values from 
 	// the current state
 	getStateQuaternion(xPrev, &q, qData);
 	getStatePosition(xPrev, &lla, llaData);
@@ -186,7 +186,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 
 	//printf("P 4th Index: %f\n", PPrev->pData)
 
-	// Computes the angular velocity using the gyro data from the IMU in the
+	// Computes the angular velocity using the gyro data from the IMU in the 
 	// non-inertial body frame in rad/s
 	compute_what(&q, &gBias, &GSF, phi, h, vn, ve, we, wMeas, &wHat, wHatData PERF_PASS);
 
@@ -225,6 +225,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 		update_GPS(xPlus, Pplus, H, R, llaMeas,
 				   &xPlusGPS, &PplusGPS, xPlusGPSData, PplusGPSData PERF_PASS);
 
+		// src -> dest
 		copy_mat_f32(&xPlusGPS, xPlus);
 		copy_mat_f32(&PplusGPS, Pplus);
 	}
@@ -238,8 +239,9 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 				   magI, magMeas, &xPlusMag, &PplusMag,
 				   xPlusMagData, PplusMagData PERF_PASS);
 
-		copy_mat_f32(xPlus, &xPlusMag);
-		copy_mat_f32(Pplus, &PplusMag);
+		// src -> dest
+		copy_mat_f32(&xPlusMag, xPlus);
+		copy_mat_f32(&PplusMag, Pplus);
 	}
 
 	if (new_baro_measurement) {
@@ -250,6 +252,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 		update_baro_new(xPlus, Pplus, pressMeas, Rb,
 						&xPlusBaro, &PPlusBaro, xPlusBaroData, PPlusBaroData PERF_PASS);
 
+		// src -> dest
 		copy_mat_f32(&xPlusBaro, xPlus);
 		copy_mat_f32(&PPlusBaro, Pplus);
 	}

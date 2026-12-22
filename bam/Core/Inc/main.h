@@ -57,8 +57,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define nCS_SD_Pin GPIO_PIN_0
-#define nCS_SD_GPIO_Port GPIOH
+#define SD_CS_Pin GPIO_PIN_0
+#define SD_CS_GPIO_Port GPIOH
 #define nCS_MAG_C_Pin GPIO_PIN_1
 #define nCS_MAG_C_GPIO_Port GPIOH
 #define ISNS_STM32_FILT_Pin GPIO_PIN_0
@@ -85,6 +85,14 @@ void Error_Handler(void);
 #define SENSOR_A_MISO_GPIO_Port GPIOA
 #define SENSOR_A_MOSI_Pin GPIO_PIN_7
 #define SENSOR_A_MOSI_GPIO_Port GPIOA
+#define nCS_IMU_A_Pin GPIO_PIN_4
+#define nCS_IMU_A_GPIO_Port GPIOC
+#define INT1_IMU_A_Pin GPIO_PIN_5
+#define INT1_IMU_A_GPIO_Port GPIOC
+#define INT2_IMU_A_Pin GPIO_PIN_0
+#define INT2_IMU_A_GPIO_Port GPIOB
+#define nCS_MAG_A_Pin GPIO_PIN_1
+#define nCS_MAG_A_GPIO_Port GPIOB
 #define SENSOR_C_MOSI_Pin GPIO_PIN_2
 #define SENSOR_C_MOSI_GPIO_Port GPIOB
 #define nCS_BARO_B_Pin GPIO_PIN_12
@@ -95,6 +103,14 @@ void Error_Handler(void);
 #define SENSOR_B_MISO_GPIO_Port GPIOB
 #define SENSOR_B_MOSI_Pin GPIO_PIN_15
 #define SENSOR_B_MOSI_GPIO_Port GPIOB
+#define nCS_IMU_B_Pin GPIO_PIN_6
+#define nCS_IMU_B_GPIO_Port GPIOC
+#define INT1_IMU_B_Pin GPIO_PIN_7
+#define INT1_IMU_B_GPIO_Port GPIOC
+#define INT2_IMU_B_Pin GPIO_PIN_8
+#define INT2_IMU_B_GPIO_Port GPIOC
+#define nCS_MAG_B_Pin GPIO_PIN_9
+#define nCS_MAG_B_GPIO_Port GPIOC
 #define EFUSE_PG_Pin GPIO_PIN_8
 #define EFUSE_PG_GPIO_Port GPIOA
 #define nCS_BARO_C_Pin GPIO_PIN_9
@@ -111,8 +127,8 @@ void Error_Handler(void);
 #define T_JCLK_GPIO_Port GPIOA
 #define T_JTDI_Pin GPIO_PIN_15
 #define T_JTDI_GPIO_Port GPIOA
-#define SENSOR_C_CLK_Pin GPIO_PIN_10
-#define SENSOR_C_CLK_GPIO_Port GPIOC
+#define SENSOR_C_SCLK_Pin GPIO_PIN_10
+#define SENSOR_C_SCLK_GPIO_Port GPIOC
 #define SENSOR_C_MISO_Pin GPIO_PIN_11
 #define SENSOR_C_MISO_GPIO_Port GPIOC
 #define UART_RX_Pin GPIO_PIN_2
@@ -127,6 +143,7 @@ void Error_Handler(void);
 #define GPS_SCL_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
+#define SD_SPI_HANDLE hspi6
 
 /* USER CODE END Private defines */
 

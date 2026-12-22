@@ -1,52 +1,5 @@
 #include "fault_logic.h"
 
-// Array that holds the GPIO ports of the LATCH pins
-static GPIO_TypeDef* latch_ports[NUM_DRIVERS] = {
-	LATCH_A_GPIO_Port,
-	LATCH_B_GPIO_Port,
-	LATCH_C_GPIO_Port,
-	LATCH_D_GPIO_Port,
-	LATCH_E_GPIO_Port
-};
-
-// Array that holds the GPIO pin numbers of the LATCH pins
-
-static uint16_t latch_pins[NUM_DRIVERS] = {
-	LATCH_A_Pin,
-	LATCH_B_Pin,
-	LATCH_C_Pin,
-	LATCH_D_Pin,
-	LATCH_E_Pin
-};
-
-// Array that holds the GPIO ports of the FAULT pins
-static GPIO_TypeDef* fault_ports[NUM_CHANNELS] = {
-    FLT_A1_GPIO_Port,
-    FLT_A2_GPIO_Port,
-    FLT_B1_GPIO_Port,
-    FLT_B2_GPIO_Port,
-    FLT_C1_GPIO_Port,
-    FLT_C2_GPIO_Port,
-    FLT_D1_GPIO_Port,
-    FLT_D2_GPIO_Port,
-    FLT_E1_GPIO_Port,
-    FLT_E2_GPIO_Port
-};
-
-// Array that holds the GPIO pin numbers of the FAULT pins
-static uint16_t fault_pins[NUM_CHANNELS] = {
-	FLT_A1_Pin,
-    FLT_A2_Pin,
-    FLT_B1_Pin,
-    FLT_B2_Pin,
-    FLT_C1_Pin,
-    FLT_C2_Pin,
-    FLT_D1_Pin,
-    FLT_D2_Pin,
-    FLT_E1_Pin,
-    FLT_E2_Pin
-};
-
 // Holds data about all five recovery drivers on the STM32
 static drv_fault_status_t driver_statuses[NUM_DRIVERS];
 
@@ -71,7 +24,6 @@ static drv_fault_status_t driver_statuses[NUM_DRIVERS];
 void fault_logic_init(void){
     for (uint8_t i = 0; i < NUM_DRIVERS; i++){
         //sets latch pins to FLOAT (due to open-drain configuarion in MX)
-        HAL_GPIO_WritePin(latch_ports[i], latch_pins[i], GPIO_PIN_SET);
 
         //initializes fault status for each driver
         driver_statuses[i].state = DRV_IDLE;
@@ -117,8 +69,8 @@ void check_fault_pins(uint32_t time_ms, reco_message_t* message){
         drv_fault_status_t* curr_driver = &driver_statuses[i];
 
 		// Check if either channel on curr_driver has faulted. 1 indicates fault.
-		bool ch1_fault = HAL_GPIO_ReadPin(fault_ports[i], fault_pins[i]);
-        bool ch2_fault = HAL_GPIO_ReadPin(fault_ports[i + 1], fault_pins[i + 1]);
+		bool ch1_fault = 0;
+        bool ch2_fault = 0;
 
         message->reco_driver_faults[i * 2] 	   = ch1_fault;
         message->reco_driver_faults[i * 2 + 1] = ch2_fault;
@@ -148,7 +100,6 @@ void check_fault_pins(uint32_t time_ms, reco_message_t* message){
                 if (time_ms - curr_driver->fault_detect_ms >= WAIT_PERIOD) {
                     curr_driver->state = DRV_WAIT_3MS;
                     curr_driver->wait_finished_ms = time_ms;
-                    HAL_GPIO_WritePin(latch_ports[i], latch_pins[i], GPIO_PIN_RESET);
                 }
                 break;
             /*
@@ -160,7 +111,6 @@ void check_fault_pins(uint32_t time_ms, reco_message_t* message){
 			case DRV_WAIT_3MS:
 				if (time_ms - curr_driver->wait_finished_ms >= LATCH_PERIOD) {
                     curr_driver->state = DRV_IDLE;
-					HAL_GPIO_WritePin(latch_ports[i], latch_pins[i], GPIO_PIN_SET);
 				}
 				break;
 		}

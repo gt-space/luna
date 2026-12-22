@@ -6,7 +6,7 @@
   ******************************************************************************
   * @attention
   *
-  * Copyright (c) 2025 STMicroelectronics.
+  * Copyright (c) 2026 STMicroelectronics.
   * All rights reserved.
   *
   * This software is licensed under terms that can be found in the LICENSE file
@@ -70,19 +70,19 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
-ADC_HandleTypeDef hadc2;
+ADC_HandleTypeDef hadc1;
 DMA_NodeTypeDef Node_GPDMA1_Channel3;
 DMA_QListTypeDef List_GPDMA1_Channel3;
 DMA_HandleTypeDef handle_GPDMA1_Channel3;
 
-CRC_HandleTypeDef hcrc;
+I2C_HandleTypeDef hi2c1;
 
 RTC_HandleTypeDef hrtc;
 
 SPI_HandleTypeDef hspi1;
+SPI_HandleTypeDef hspi2;
 SPI_HandleTypeDef hspi3;
-DMA_HandleTypeDef handle_GPDMA1_Channel5;
-DMA_HandleTypeDef handle_GPDMA1_Channel4;
+SPI_HandleTypeDef hspi6;
 
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim5;
@@ -91,26 +91,36 @@ TIM_HandleTypeDef htim8;
 TIM_HandleTypeDef htim13;
 TIM_HandleTypeDef htim14;
 
+UART_HandleTypeDef huart5;
+DMA_HandleTypeDef handle_GPDMA1_Channel5;
+DMA_HandleTypeDef handle_GPDMA1_Channel4;
+
 /* USER CODE BEGIN PV */
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
+static void MPU_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_GPDMA1_Init(void);
+static void MX_ADC1_Init(void);
+static void MX_I2C1_Init(void);
 static void MX_ICACHE_Init(void);
 static void MX_SPI1_Init(void);
-static void MX_RTC_Init(void);
+static void MX_SPI2_Init(void);
 static void MX_SPI3_Init(void);
-static void MX_CRC_Init(void);
+static void MX_SPI6_Init(void);
+static void MX_UART5_Init(void);
+static void MX_RTC_Init(void);
+static void MX_TIM2_Init(void);
+static void MX_TIM5_Init(void);
+static void MX_TIM6_Init(void);
+static void MX_TIM8_Init(void);
 static void MX_TIM14_Init(void);
 static void MX_TIM13_Init(void);
-static void MX_TIM5_Init(void);
-static void MX_TIM2_Init(void);
-static void MX_ADC2_Init(void);
-static void MX_TIM8_Init(void);
-static void MX_TIM6_Init(void);
 /* USER CODE BEGIN PFP */
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -231,16 +241,16 @@ perf_t* perf_data = &perf;
 
 void gather_mag_data(void);
 void gather_baro_data(void);
-void gather_adc_data(void);
 void reset_filter(arm_matrix_instance_f32* xFilter,
-				  arm_matrix_instance_f32* PFilter,
+		  	  	  arm_matrix_instance_f32* PFilter,
 				  arm_matrix_instance_f32* QFilter,
 				  arm_matrix_instance_f32* RFilter,
 				  arm_matrix_instance_f32* RqFilter,
 				  fmf_first_order_t* groundBaro,
 				  fmf_first_order_t* groundGPS,
 				  fmf_second_order_t* flightBaro,
-				  float32_t* Rb);
+				  float32_t* Rb,
+				  bool* fallbackDR);
 
 void launch_procedure(arm_matrix_instance_f32* xFilter,
 					  arm_matrix_instance_f32* PFilter,
@@ -250,7 +260,8 @@ void launch_procedure(arm_matrix_instance_f32* xFilter,
 					  fmf_first_order_t* groundBaro,
 					  fmf_first_order_t* groundGPS,
 					  fmf_second_order_t* flightBaro,
-					  float32_t* Rb);
+					  float32_t* Rb,
+					  bool* fallbackDR);
 
 inline uint32_t get_system_time(void);
 inline uint32_t get_precise_time(void);
@@ -273,6 +284,9 @@ int main(void)
 
   /* MCU Configuration--------------------------------------------------------*/
 
+  /* MPU Configuration--------------------------------------------------------*/
+  MPU_Config();
+
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
 
@@ -290,415 +304,393 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_GPDMA1_Init();
+  MX_ADC1_Init();
+  MX_I2C1_Init();
   MX_ICACHE_Init();
   MX_SPI1_Init();
-  MX_RTC_Init();
+  MX_SPI2_Init();
   MX_SPI3_Init();
-  MX_CRC_Init();
+  MX_SPI6_Init();
+  MX_UART5_Init();
+  MX_RTC_Init();
+  MX_TIM2_Init();
+  MX_TIM5_Init();
+  MX_TIM6_Init();
+  MX_TIM8_Init();
   MX_TIM14_Init();
   MX_TIM13_Init();
-  MX_TIM5_Init();
-  MX_TIM2_Init();
-  MX_ADC2_Init();
-  MX_TIM8_Init();
-  MX_TIM6_Init();
   /* USER CODE BEGIN 2 */
 
   /*
-   * Used to initialize performance analysis library. When PERF_ANALYSIS
-   * is not defined, all macros, indicated by the prefix PERF, expand to nothing.
-   * In fact, no artifact of the performance library exists in the final binary
-   * unless PERF_ANALYSIS is defined.
-   *
-   * Look to /Core/Inc/performance.c and /Core/Src/performance.h for more information
-   * on the library.
-   */
-  #ifdef PERF_ANALYSIS
-  // Unlocks the DWT register in order to count cycles
-  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-  ITM->LAR = 0xC5ACCE55;
-  DWT->CYCCNT = 0;
-  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    * Used to initialize performance analysis library. When PERF_ANALYSIS
+    * is not defined, all macros, indicated by the prefix PERF, expand to nothing.
+    * In fact, no artifact of the performance library exists in the final binary
+    * unless PERF_ANALYSIS is defined.
+    *
+    * Look to /Core/Inc/performance.c and /Core/Src/performance.h for more information
+    * on the library.
+    */
+   #ifdef PERF_ANALYSIS
+   // Unlocks the DWT register in order to count cycles
+   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+   ITM->LAR = 0xC5ACCE55;
+   DWT->CYCCNT = 0;
+   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-  // Initializes the performance struct
-  perf_init(perf_data);
-  #endif
+   // Initializes the performance struct
+   perf_init(perf_data);
+   #endif
 
-  // Start the RECO global timer.
-  __HAL_TIM_SET_COUNTER(&htim2, 0);
-  HAL_TIM_Base_Start(&htim2);
+   // Start the RECO global timer.
+   __HAL_TIM_SET_COUNTER(&htim2, 0);
+   HAL_TIM_Base_Start(&htim2);
 
-  // Calibrate ADC2. Must be done before we start doing conversions
-  // with the ADC
-  HAL_ADCEx_Calibration_Start(&hadc2, ADC_SINGLE_ENDED);
+   // Calibrate ADC2. Must be done before we start doing conversions
+   // with the ADC
+   HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
 
+   // Initialize SPI Device Wrapper Libraries
+   baroSPI->hspi = &hspi1;
+   baroSPI->GPIO_Port = nCS_BARO_A_GPIO_Port;
+   baroSPI->GPIO_Pin = nCS_BARO_A_Pin;
 
-  // Initialize SPI Device Wrapper Libraries
-  baroSPI->hspi = &hspi1;
-  baroSPI->GPIO_Port = BAR_NCS_GPIO_Port;
-  baroSPI->GPIO_Pin = BAR_NCS_Pin;
+   magSPI->hspi = &hspi3;
+   magSPI->GPIO_Port = nCS_MAG_C_GPIO_Port;
+   magSPI->GPIO_Pin = nCS_MAG_C_Pin;
 
-  magSPI->hspi = &hspi1;
-  magSPI->GPIO_Port = MAG_NCS_GPIO_Port;
-  magSPI->GPIO_Pin = MAG_NCS_Pin;
+   imuSPI->hspi = &hspi3;
+   imuSPI->GPIO_Port = nCS_IMU_C_GPIO_Port;
+   imuSPI->GPIO_Pin = nCS_IMU_C_Pin;
 
-  imuSPI->hspi = &hspi1;
-  imuSPI->GPIO_Port = IMU_NCS_GPIO_Port;
-  imuSPI->GPIO_Pin = IMU_NCS_Pin;
+   // Set the flags and initialize magnetometer
+   set_lis2mdl_flags(magHandler);
+   lis2mdl_initialize_mag(magSPI, magHandler);
 
-  // Set the flags and initialize magnetometer
-  set_lis2mdl_flags(magHandler);
-  lis2mdl_initialize_mag(magSPI, magHandler);
+   // Set the flags of IMU and initialize IMU
+   setIMUFlags(imuHandler);
+   initializeIMU(imuSPI, imuHandler);
 
-  // Set the flags of IMU and initialize IMU
-  setIMUFlags(imuHandler);
-  initializeIMU(imuSPI, imuHandler);
+   // Initialize barometer
+   baroHandler->pressureAccuracy = LOWEST_PRESS;
+   baroHandler->tempAccuracy = LOWEST_TEMP;
+   baroHandler->convertTime = LOWEST_TIME;
+   initBarometer(baroSPI, baroHandler);
 
-  // Initialize barometer
-  baroHandler->pressureAccuracy = LOWEST_PRESS;
-  baroHandler->tempAccuracy = LOWEST_TEMP;
-  baroHandler->convertTime = LOWEST_TIME;
-  initBarometer(baroSPI, baroHandler);
+   // Seed the dT and TEMP values such that we can start
+   // the asynchronous barometer reading process
+   getCurrTempPressure(baroSPI, baroHandler);
+   startPressureConversion(baroSPI, baroHandler);
 
-  // Seed the dT and TEMP values such that we can start
-  // the asynchronous barometer reading process
-  getCurrTempPressure(baroSPI, baroHandler);
-  startPressureConversion(baroSPI, baroHandler);
+   // Variables that check that the magnetometer and the accelerometer
+   // are functioning correctly
+   uint8_t mag_who_am_i = 0;
+   uint8_t imu_who_am_i = 0;
 
-  // Variables that check that the magnetometer and the accelerometer
-  // are functioning correctly
-  uint8_t mag_who_am_i = 0;
-  uint8_t imu_who_am_i = 0;
+   // Reads the WHO_AM_I Register
+   readIMUSingleRegister(imuSPI, IMU_WHO_AM_I, &imu_who_am_i);
 
-  // Reads the WHO_AM_I Register
-  readIMUSingleRegister(imuSPI, IMU_WHO_AM_I, &imu_who_am_i);
+   // Read magnetometer config registers
+   uint8_t cfgReg[] = {0, 0, 0};
+   lis2mdl_read_multiple_reg(magSPI, MAG_CFG_REG_A, MAG_CFG_REG_C, cfgReg);
 
-  // Read magnetometer config registers
-  uint8_t cfgReg[] = {0, 0, 0};
-  lis2mdl_read_multiple_reg(magSPI, MAG_CFG_REG_A, MAG_CFG_REG_C, cfgReg);
+   // Read IMU config registers
+   uint8_t cfgRegIMU[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+   readIMUMultipleRegisters(imuSPI, IMU_CTRL1_XL, IMU_CTRL10_C, cfgRegIMU);
 
-  // Read IMU config registers
-  uint8_t cfgRegIMU[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-  readIMUMultipleRegisters(imuSPI, IMU_CTRL1_XL, IMU_CTRL10_C, cfgRegIMU);
+   // Read magnetometer WHO AM I register
+   lis2mdl_read_single_reg(magSPI, MAG_WHO_AM_I, &mag_who_am_i);
 
-  // Read magnetometer WHO AM I register
-  lis2mdl_read_single_reg(magSPI, MAG_WHO_AM_I, &mag_who_am_i);
-
-  // Initialize fault detection and handling logic
-  fault_logic_init();
+   // Initialize fault detection and handling logic
+   fault_logic_init();
 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+   // Matrices that are used to run the filter
+     // x is the state vector. R is the uncertainity in the measurements from the sensors.
+     // Q describes how uncertain we are in the modeling of the system dynamics.
+     // P describes the overall uncertainity in the current state of the filter.'
+     // Look to compute_initial_consts.c for more info on all these matrices.
 
-  // Matrices that are used to run the filter
-  // x is the state vector. R is the uncertainity in the measurements from the sensors.
-  // Q describes how uncertain we are in the modeling of the system dynamics.
-  // P describes the overall uncertainity in the current state of the filter.'
-  // Look to compute_initial_consts.c for more info on all these matrices.
+     CREATE_MAT_F32(xPrev, 22, 1);
+     CREATE_MAT_F32(PPrev, 21, 21);
+     CREATE_MAT_F32(xPlus, 22, 1);
+     CREATE_MAT_F32(PPlus, 21, 21);
+     CREATE_MAT_F32(H, 3, 21);
+     CREATE_MAT_F32(Hb, 1, 21);
+     CREATE_MAT_F32(R, 3, 3);
+     CREATE_MAT_F32(Rq, 3, 3);
+     CREATE_MAT_F32(Q, 12, 12);
+     CREATE_MAT_F32(magI, 3, 1);
+     float32_t Rb;
 
-  CREATE_MAT_F32(xPrev, 22, 1);
-  CREATE_MAT_F32(PPrev, 21, 21);
-  CREATE_MAT_F32(xPlus, 22, 1);
-  CREATE_MAT_F32(PPlus, 21, 21);
-  CREATE_MAT_F32(H, 3, 21);
-  CREATE_MAT_F32(Hb, 1, 21);
-  CREATE_MAT_F32(R, 3, 3);
-  CREATE_MAT_F32(Rq, 3, 3);
-  CREATE_MAT_F32(Q, 12, 12);
-  CREATE_MAT_F32(magI, 3, 1);
-  float32_t Rb;
+     // Initializes all EKF matrices to initial flight values
+     ekf_init(&xPrev, &PPrev, &H, &Hb, &R, &Rq, &Q, &magI, &groundBaro, &groundGPS, &flightBaro, &Rb, dt);
 
-  // Initializes all EKF matrices to initial flight values
-  ekf_init(&xPrev, &PPrev, &H, &Hb, &R, &Rq, &Q, &magI, &groundBaro, &groundGPS, &flightBaro, &Rb, dt);
+   	// Contains the measurements from our sensors which are accelerometer,
+   	// gyroscope, GPS, and magnetometer.
+   	arm_matrix_instance_f32 aMeas, wMeas, llaMeas, magMeas;
 
-	// Contains the measurements from our sensors which are accelerometer,
-	// gyroscope, GPS, and magnetometer.
-	arm_matrix_instance_f32 aMeas, wMeas, llaMeas, magMeas;
+   	// EKF Test Suite
+   	#ifdef EKF_TEST_SUITE
+   	volatile bool test1 = test_what();
+   	volatile bool test2 = test_ahat();
+   	volatile bool test3 = test_qdot();
+   	volatile bool test4 = test_lla_dot();
+   	volatile bool test5 = test_compute_vdot();
+   	volatile bool test6 = test_compute_dwdp();
+   	volatile bool test7 = test_compute_dwdv();
+   	volatile bool test8 = test_compute_dpdot_dp();
+   	volatile bool test9 = test_compute_dpdot_dv();
+   	volatile bool test10 = test_compute_dvdot_dp();
+   	volatile bool test11 = test_compute_dvdot_dv();
+   	volatile bool test12 = test_compute_F();
+   	volatile bool test13 = test_compute_G();
+   	volatile bool test14 = test_compute_Pdot();
+   	volatile bool test15 = test_integrate();
+   	volatile bool test16 = test_propogate();
+   	volatile bool test17 = test_right_divide();
+   	test_eig();
+   	volatile bool test19 = test_nearest_PSD();
+   	volatile bool test20 = test_update_GPS();
+   	test_update_mag();
+   	volatile bool test22 = test_update_baro();
+   	volatile bool test23 = test_update_EKF();
+   	test_p2alt();
+   	#endif
 
-	// EKF Test Suite
-	#ifdef EKF_TEST_SUITE
-	volatile bool test1 = test_what();
-	volatile bool test2 = test_ahat();
-	volatile bool test3 = test_qdot();
-	volatile bool test4 = test_lla_dot();
-	volatile bool test5 = test_compute_vdot();
-	volatile bool test6 = test_compute_dwdp();
-	volatile bool test7 = test_compute_dwdv();
-	volatile bool test8 = test_compute_dpdot_dp();
-	volatile bool test9 = test_compute_dpdot_dv();
-	volatile bool test10 = test_compute_dvdot_dp();
-	volatile bool test11 = test_compute_dvdot_dv();
-	volatile bool test12 = test_compute_F();
-	volatile bool test13 = test_compute_G();
-	volatile bool test14 = test_compute_Pdot();
-	volatile bool test15 = test_integrate();
-	volatile bool test16 = test_propogate();
-	volatile bool test17 = test_right_divide();
-	test_eig();
-	volatile bool test19 = test_nearest_PSD();
-	volatile bool test20 = test_update_GPS();
-	test_update_mag();
-	volatile bool test22 = test_update_baro();
-	volatile bool test23 = test_update_EKF();
-	test_p2alt();
-	#endif
+   	 // Performance Tests
+   	 #ifdef PERF_ANALYSIS
+   	 test_baro_update_perf(perf_data);
+   	 #endif
 
-	 // Performance Tests
-	 #ifdef PERF_ANALYSIS
-	 test_baro_update_perf(perf_data);
-	 #endif
+   	 // Update Booleans for FMF
+   	 bool update_gps_fmf = fcData[writeIdx].valid;
+   	 bool update_baro_fmf = atomic_load(&baroEventCount);
 
-	 // Update Booleans for FMF
-	 bool update_gps_fmf = fcData[writeIdx].valid;
-	 bool update_baro_fmf = atomic_load(&baroEventCount);
+   	// Variables that measure how much time we have had a negative downwards velocity
+   	uint32_t drougeAltStart = UINT32_MAX; // EKF Drouge
+   	uint32_t baroAltStart = UINT32_MAX;   // Barometer Main
 
-	// Variables that measure how much time we have had a negative downwards velocity
-	uint32_t drougeAltStart = UINT32_MAX; // EKF Drouge
-	uint32_t baroAltStart = UINT32_MAX;   // Barometer Main
+   	// The amount of time that has elapsed since launch in ms
+   	uint32_t elapsedTime = 0;
 
-	// The amount of time that has elapsed since launch in ms
-	uint32_t elapsedTime = 0;
+   	// Number of iterations of EKF
+   	uint32_t numIterations = 0;
 
-	// Number of iterations of EKF
-	uint32_t numIterations = 0;
+     // HTIM13 and HTIM14 operate at 100 Hz and 400 Hz respectively and call
+     // the HAL_TIM_PeriodElapsedCallback() function once the period has ellapsed.
+   	HAL_TIM_Base_Start_IT(&htim13); // Timer for magnetometer
+   	HAL_TIM_Base_Start_IT(&htim14); // Timer for barometer
 
-  // HTIM13 and HTIM14 operate at 100 Hz and 400 Hz respectively and call
-  // the HAL_TIM_PeriodElapsedCallback() function once the period has ellapsed.
-	HAL_TIM_Base_Start_IT(&htim13); // Timer for magnetometer
-	HAL_TIM_Base_Start_IT(&htim14); // Timer for barometer
+   	// Start ADC2 in DMA transaction mode. Start the timer 8 (TIM8).
+       // ADC2 uses rising edge of TIM8 to start conversions on all eight channels.
+       // Once conversions are completed, ADC notifies the DMA which then transfers data
+       // to the ADC_DATA variable
+   	HAL_ADC_Start_DMA(&hadc1, (uint32_t*) ADC_DATA, ADC_NUM_CONVERSIONS);
+   	HAL_TIM_Base_Start(&htim8);
 
-	// Start ADC2 in DMA transaction mode. Start the timer 8 (TIM8).
-    // ADC2 uses rising edge of TIM8 to start conversions on all eight channels.
-    // Once conversions are completed, ADC notifies the DMA which then transfers data
-    // to the ADC_DATA variable
-	HAL_ADC_Start_DMA(&hadc2, (uint32_t*) ADC_DATA, ADC_NUM_CONVERSIONS);
-	HAL_TIM_Base_Start(&htim8);
+   	// Start up the DMA transcation which communicates with FC
 
-	// Start up the DMA transcation which communicates with FC
-	HAL_SPI_TransmitReceive_DMA(&hspi3,
-								(uint8_t*) &doubleBuffReco[sendIdx],
-								(uint8_t*) &fcData[sendIdx],
-								MESSAGE_SIZE);
+    uint32_t lastTime = 0;
+    float32_t lastAltitude = 0.0f;
 
+   	#ifdef PERF_ANALYSIS
+   	volatile uint32_t times[2];
+   	volatile uint32_t cycles[2];
+   	#endif
 
-  uint32_t gpsTime = get_system_time();
-
-	#ifdef PERF_ANALYSIS
-	volatile uint32_t times[2];
-	volatile uint32_t cycles[2];
-	#endif
-
-	while (1)
-	{
-
+  while (1)
+  {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	PERF_START(1);
-	uint32_t iterationStartTime = get_precise_time();
+	  PERF_START(1);
+	  	uint32_t iterationStartTime = get_precise_time();
 
-	#ifdef PERF_ANALYSIS
-	times[0] = iterationStartTime;
-	cycles[0] = DWT->CYCCNT;
-	#endif
+	  	#ifdef PERF_ANALYSIS
+	  	times[0] = iterationStartTime;
+	  	cycles[0] = DWT->CYCCNT;
+	  	#endif
 
-    // Launch Pending is set by receiving a RECO Launch Command
+	      // Launch Pending is set by receiving a RECO Launch Command
+	      if (launchPending) {
+	      	launch_procedure(&xPrev, &PPrev, &Q, &R, &Rq, &groundBaro, &groundGPS, &flightBaro, &Rb, &fallbackDR);
+	      	launchPending = false; //  Make sure that this if statement can never be run again
+	      }
 
+	      if (launched) {
+	        elapsedTime =  get_system_time() - launchTime;
+	      }
 
-    if (launchPending) {
-    	launch_procedure(&xPrev, &PPrev, &Q, &R, &Rq, &groundBaro, &groundGPS, &flightBaro, &Rb);
-    	launchPending = false; //  Make sure that this if statement can never be run again
-    }
+	      // If magnetometer data is ready, gather it.
+	      if (magDRDY) {
+	      	gather_mag_data();
+	      	magDRDY = false;
+	      }
 
-    if (launched) {
-      elapsedTime =  get_system_time() - launchTime;
-    }
+	      // If barometer data is ready, gather it.
+	      if (baroDRDY) {
+	      	gather_baro_data();
+	      	baroDRDY = false;
+	      }
 
-    // If magnetometer data is ready, gather it.
-    if (magDRDY) {
-    	gather_mag_data();
-    	magDRDY = false;
-    }
+	      // If the resetFilterFlag is set, reset the filter
+	      if (resetFilterFlag) {
+	      	reset_filter(&xPrev, &PPrev, &Q, &R, &Rq, &groundBaro, &groundGPS, &flightBaro, &Rb, &fallbackDR);
+	      	resetFilterFlag = false;
+	      }
 
-    // If barometer data is ready, gather it.
-    if (baroDRDY) {
-    	gather_baro_data();
-    	baroDRDY = false;
-    }
+	      // Used to determine whether to update the fading memory filter
+	  	update_gps_fmf = fcData[writeIdx].valid;
+	  	update_baro_fmf = atomic_load(&baroEventCount);
 
-    // If ADC Data is ready, gather it
-    if (adcDRDY) {
-    	gather_adc_data();
-    	adcDRDY = false;
-    }
+	      // Check for faults and solve existing faults on all recovery drivers
+	      check_fault_pins(get_system_time(), &doubleBuffReco[writeIdx]);
 
-    // Get GPS Data if its ready 
-    // Check if interval to maintain 20 Hz. (1/20 Hz = 50 ms)
-    if (get_system_time() - gpsTime > 50) {
-      gather_gps_data();
-      gpsTime = get_system_time();
-    }
-  
+	      // Get data from IMU
+	      PERF_START(3);
+	      getIMUData(imuSPI, imuHandler, doubleBuffReco[writeIdx].angularRate, doubleBuffReco[writeIdx].linAccel);
+	      PERF_END(PERF_GATHER_IMU, 3);
 
-    // If the resetFilterFlag is set, reset the filter
-    if (resetFilterFlag) {
-    	reset_filter(&xPrev, &PPrev, &Q, &R, &Rq, &groundBaro, &groundGPS, &flightBaro, &Rb);
-    	resetFilterFlag = false;
-    }
+	      // Magnetomer Data copied over for the filter
+	      memcpy(doubleBuffReco[writeIdx].magData, magDataStaging, 3*sizeof(float32_t));
 
-    // Used to determine whether to update the fading memory filter
-	update_gps_fmf = fcData[writeIdx].valid;
-	update_baro_fmf = atomic_load(&baroEventCount);
+	      // Barometer Data for filter
+	      doubleBuffReco[writeIdx].pressure = baroHandler->pressure; // Due to it simply writing a word it is atomic
 
-    // Check for faults and solve existing faults on all recovery drivers
-    check_fault_pins(get_system_time(), &doubleBuffReco[writeIdx]);
+	      // Temperature Data for logging by FC
+	      doubleBuffReco[writeIdx].temperature = baroHandler->temperature; // Due to it simply writing a word it is atomic
 
-    // Get data from IMU
-    PERF_START(3);
-    getIMUData(imuSPI, imuHandler, doubleBuffReco[writeIdx].angularRate, doubleBuffReco[writeIdx].linAccel);
-    PERF_END(PERF_GATHER_IMU, 3);
+	      // GPS Data for filter
+	      memcpy(llaBuff, fcData[writeIdx].gpsLLA, 3*sizeof(float32_t));
 
-    // Magnetomer Data copied over for the filter
-    memcpy(doubleBuffReco[writeIdx].magData, magDataStaging, 3*sizeof(float32_t));
+	      // Initialize the measurement matrices
+	      arm_mat_init_f32(&aMeas, 3, 1, doubleBuffReco[writeIdx].linAccel);
+	      arm_mat_init_f32(&wMeas, 3, 1, doubleBuffReco[writeIdx].angularRate);
+	      arm_mat_init_f32(&magMeas, 3, 1, doubleBuffReco[writeIdx].magData);
+	      arm_mat_init_f32(&llaMeas, 3, 1, llaBuff);
 
-    // Barometer Data for filter
-    doubleBuffReco[writeIdx].pressure = baroHandler->pressure; // Due to it simply writing a word it is atomic
+	      // Update the state of the filter
+	      update_EKF(&xPrev, &PPrev, &Q, &H,
+	      		   &R, &Rq, Rb, &aMeas,
+	  			   &wMeas, &llaMeas, &magMeas,
+	  			   doubleBuffReco[writeIdx].pressure, &magI, we, dt, &xPlus,
+	  			   &PPlus, xPlusData, PPlusData, &fcData[writeIdx], &fallbackDR, numIterations PERF_PASS);
 
-    // Temperature Data for logging by FC
-    doubleBuffReco[writeIdx].temperature = baroHandler->temperature; // Due to it simply writing a word it is atomic
+	      // Log to FC whether EKF has blown up (is atomic due to it being a byte write)
+	      doubleBuffReco[writeIdx].blewUp = fallbackDR;
 
-    // GPS Data for filter
-    memcpy(llaBuff, fcData[writeIdx].gpsLLA, 3*sizeof(float32_t));
+	      float32_t currAltitude = xPlus.pData[6]; // The altitude of the current state
+	      float32_t prevAltitude = xPrev.pData[6]; // The altitude of the previously computed state
+	      float32_t deltaAlt = currAltitude - prevAltitude;
 
-    // Initialize the measurement matrices
-    arm_mat_init_f32(&aMeas, 3, 1, doubleBuffReco[writeIdx].linAccel);
-    arm_mat_init_f32(&wMeas, 3, 1, doubleBuffReco[writeIdx].angularRate);
-    arm_mat_init_f32(&magMeas, 3, 1, doubleBuffReco[writeIdx].magData);
-    arm_mat_init_f32(&llaMeas, 3, 1, llaBuff);
+	      lockoutVelocity = deltaAlt / dt;
 
-    // Update the state of the filter
-    update_EKF(&xPrev, &PPrev, &Q, &H,
-    		   &R, &Rq, Rb, &aMeas,
-			   &wMeas, &llaMeas, &magMeas,
-			   doubleBuffReco[writeIdx].pressure, &magI, we, dt, &xPlus,
-			   &PPlus, xPlusData, PPlusData, &fcData[writeIdx], &fallbackDR, numIterations PERF_PASS);
+	      /*
+	      * For drouge to deploy, the following must be true:
+	      * 		1. Altitude has been decreasing for six seconds
+	      * 		2. Vehicle has launched (set by the reco_enabled command from FC)
+	      * 		3. We must not have fallen back to dead reckoning
+	      * 		4. EKF must be enabled by operator
+	      */
+	      if (get_system_time() - lastTime > 1000) {
 
-    // Read the status of the RBF
-    doubleBuffReco[writeIdx].rbf_enabled = HAL_GPIO_ReadPin(VRBF_GPIO_Port, VRBF_Pin);
+	          float32_t deltaAltCheck = currAltitude - lastAltitude;
+	          lastAltitude = currAltitude;
+	          lastTime = get_system_time();
 
-    // Log to FC whether EKF has blown up (is atomic due to it being a byte write)
-    doubleBuffReco[writeIdx].blewUp = fallbackDR;
+	  		if (drougeChuteCheck(deltaAltCheck, &drougeAltStart, get_system_time()) && launched && !fallbackDR && ekf_enabled) {
 
-    float32_t currAltitude = xPlus.pData[6]; // The altitude of the current state
-    float32_t prevAltitude = xPrev.pData[6]; // The altitude of the previously computed state
+	  			// If EKF activates before 52000 miliseconds have passed then fall back to dead reckoning.
+	  		   if (elapsedTime < ekfLockoutTimer) {
+	  			   fallbackDR = true;
+	  		   } else {
+	  			   stage1Enabled = true;
+	  			   doubleBuffReco[sendIdx].stage1En = true;
+	  			   doubleBuffReco[writeIdx].stage1En = true;
+	  		   }
+	  		}
 
-    float32_t deltaAlt = currAltitude - prevAltitude; // The difference between altitudes
-    lockoutVelocity = deltaAlt / dt;
+	      }
 
-    /*
-    * For drouge to deploy, the following must be true:
-    * 		1. Altitude has been decreasing for six seconds
-    * 		2. Vehicle has launched (set by the reco_enabled command from FC)
-    * 		3. We must not have fallen back to dead reckoning
-    * 		4. EKF must be enabled by operator
-    */
-    if (drougeChuteCheck(deltaAlt, &drougeAltStart, get_system_time()) && launched && !fallbackDR && ekf_enabled) {
+	      PERF_START(2);
+	      // Takes in a pressure and returns an altitude
+	      float32_t baroAlt = pressure_altimeter_corrected(doubleBuffReco[writeIdx].pressure);
+	      PERF_END(PERF_P2ALT, 2);
 
-    	// If EKF activates before 52000 miliseconds have passed then fall back to dead reckoning.
-       if (elapsedTime < ekfLockoutTimer) {
-    	   fallbackDR = true;
-       } else {
-           stage1Enabled = true;
-           doubleBuffReco[sendIdx].stage1En = true;
-           doubleBuffReco[writeIdx].stage1En = true;
-           HAL_GPIO_WritePin(STAGE1_EN_GPIO_Port, STAGE1_EN_Pin, GPIO_PIN_SET);
-       }
-    }
+	      if (launched) {
+	      	// Use the second order filter in flight
+	      	// Don't run fading memory for GPS afterwards as it is only used
+	      	// to determine the offsets for initializations
 
-    PERF_START(2);
-    // Takes in a pressure and returns an altitude
-    float32_t baroAlt = pressure_altimeter_corrected(doubleBuffReco[writeIdx].pressure);
-    PERF_END(PERF_P2ALT, 2);
+	      	if (update_baro_fmf) {
+	      		fmf_second_order(&flightBaro, baroAlt);
+	              doubleBuffReco[writeIdx].fading_memory_baro = flightBaro.currentStateEst;
+	      	}
 
-    if (launched) {
-    	// Use the second order filter in flight
-    	// Don't run fading memory for GPS afterwards as it is only used
-    	// to determine the offsets for initializations
+	      } else {
 
-    	if (update_baro_fmf) {
-    		fmf_second_order(&flightBaro, baroAlt);
-            doubleBuffReco[writeIdx].fading_memory_baro = flightBaro.currentStateEst;
-            doubleBuffReco[sendIdx].fading_memory_baro = flightBaro.currentStateEst;
-    	}
+	      	// Use the first order filter on the ground to help determine
+	      	// biases in GPS and barometer
 
-    } else {
+	      	if (update_gps_fmf) {
+	              doubleBuffReco[writeIdx].fading_memory_gps  = fmf_first_order(&groundGPS, fcData[writeIdx].gpsLLA[2]);
+	      	}
 
-    	// Use the first order filter on the ground to help determine
-    	// biases in GPS and barometer
+	      	if (update_baro_fmf) {
+	              doubleBuffReco[writeIdx].fading_memory_baro = fmf_first_order(&groundBaro, baroAlt);
+	      	}
+	      }
 
-    	if (update_gps_fmf) {
-            doubleBuffReco[writeIdx].fading_memory_gps  = fmf_first_order(&groundGPS, fcData[writeIdx].gpsLLA[2]);
-            doubleBuffReco[sendIdx].fading_memory_gps  = fmf_first_order(&groundGPS, fcData[writeIdx].gpsLLA[2]);
-    	}
+	      /*
+	      * For main to deploy, the following must occur:
+	      * 		1. Altitude is less than 2950 ft for 1 second
+	      * 		3. Vehicle has launched
+	      * 		4. Elapsed time is greater than ekfLockoutTimer ms
+	      */
+	      if (mainChuteCheck(baroAlt, &baroAltStart, get_system_time()) && launched && (elapsedTime > ekfLockoutTimer)) {
+	          stage2Enabled = true;
+	          doubleBuffReco[sendIdx].stage2En = true;
+	          doubleBuffReco[writeIdx].stage2En = true;
+	      }
 
-    	if (update_baro_fmf) {
-            doubleBuffReco[writeIdx].fading_memory_baro = fmf_first_order(&groundBaro, baroAlt);
-            doubleBuffReco[sendIdx].fading_memory_baro = fmf_first_order(&groundBaro, baroAlt);
-    	}
-    }
+	      // Set the current state to the previous state
+	      copy_mat_f32(&xPlus, &xPrev);
+	      PERF_START(5);
+	      copy_mat_f32(&PPlus, &PPrev);
+	      PERF_END(PERF_21x21_MEMCPY, 5);
+	      memcpy(&doubleBuffReco[writeIdx], xPrev.pData, 22*sizeof(float32_t));
 
-    /*
-    * For main to deploy, the following must occur:
-    * 		1. Altitude is less than 2950 ft for 1 second
-    * 		3. Vehicle has launched
-    * 		4. Elapsed time is greater than ekfLockoutTimer ms
-    */
-    if (mainChuteCheck(baroAlt, &baroAltStart, get_system_time()) && launched && (elapsedTime > ekfLockoutTimer)) {
-        stage2Enabled = true;
-        doubleBuffReco[sendIdx].stage2En = true;
-        doubleBuffReco[writeIdx].stage2En = true;
-        HAL_GPIO_WritePin(STAGE1_EN_GPIO_Port, STAGE1_EN_Pin, GPIO_PIN_SET);
-        HAL_GPIO_WritePin(STAGE2_EN_GPIO_Port, STAGE2_EN_Pin, GPIO_PIN_SET);
-    }
+	      // Switch the sending and writing buffer for RECO-FC commnication.
+	      __disable_irq();
+	      atomic_fetch_xor(&writeIdx, 1);
+	      atomic_fetch_xor(&sendIdx, 1);
+	      __enable_irq();
 
-    // Set the current state to the previous state
-    copy_mat_f32(&xPlus, &xPrev);
-    PERF_START(5);
-    copy_mat_f32(&PPlus, &PPrev);
-    PERF_END(PERF_21x21_MEMCPY, 5);
-    memcpy(&doubleBuffReco[writeIdx], xPrev.pData, 22*sizeof(float32_t));
+	      // Ensure that at least dt seconds have occured
+	  	#ifndef PERF_ANALYSIS
+	      while ((get_precise_time() - iterationStartTime) < (uint32_t) (dt * 10000)) {
+	        continue;   // Skip entire loop until delay expires
+	      }
+	  	#endif
 
-    // Switch the sending and writing buffer for RECO-FC commnication.
-    __disable_irq();
-    atomic_fetch_xor(&writeIdx, 1);
-    atomic_fetch_xor(&sendIdx, 1);
-    HAL_SPI_TransmitReceive_DMA(&hspi3, (uint8_t*) &doubleBuffReco[sendIdx], (uint8_t*) &fcData[sendIdx], MESSAGE_SIZE);
-    __enable_irq();
-
-    // Ensure that at least dt seconds have occured
-	#ifndef PERF_ANALYSIS
-    while ((get_precise_time() - iterationStartTime) < (uint32_t) (dt * 10000)) {
-      continue;   // Skip entire loop until delay expires
-    }
-	#endif
-
-    // Iteration Number Increment
-	  numIterations++;
+	      // Iteration Number Increment
+	  	  numIterations++;
 
 
-    PERF_END(PERF_MAIN_LOOP, 1);
+	      PERF_END(PERF_MAIN_LOOP, 1);
 
-    #ifdef PERF_ANALYSIS
-    float32_t mainLoopTime = (float_t) ((get_precise_time() - iterationStartTime) / 10.0f);
-    perf_main_loop_time(perf_data,  mainLoopTime);
-    times[1] = get_precise_time();
-	cycles[1] = DWT->CYCCNT;
-    perf_data->indexNum = numIterations;
-    perf_data->initialized = true;
-    __asm__("nop"); // Necessary so we can have a breakpoint at the end of the loop
-    #endif
+	      #ifdef PERF_ANALYSIS
+	      float32_t mainLoopTime = (float_t) ((get_precise_time() - iterationStartTime) / 10.0f);
+	      perf_main_loop_time(perf_data,  mainLoopTime);
+	      times[1] = get_precise_time();
+	  	cycles[1] = DWT->CYCCNT;
+	      perf_data->indexNum = numIterations;
+	      perf_data->initialized = true;
+	      __asm__("nop"); // Necessary so we can have a breakpoint at the end of the loop
+	      #endif
   }
   /* USER CODE END 3 */
 }
@@ -734,7 +726,7 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLM = 1;
   RCC_OscInitStruct.PLL.PLLN = 125;
   RCC_OscInitStruct.PLL.PLLP = 2;
-  RCC_OscInitStruct.PLL.PLLQ = 2;
+  RCC_OscInitStruct.PLL.PLLQ = 4;
   RCC_OscInitStruct.PLL.PLLR = 2;
   RCC_OscInitStruct.PLL.PLLRGE = RCC_PLL1_VCIRANGE_2;
   RCC_OscInitStruct.PLL.PLLVCOSEL = RCC_PLL1_VCORANGE_WIDE;
@@ -752,7 +744,7 @@ void SystemClock_Config(void)
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
   RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
   RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
-  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV2;
   RCC_ClkInitStruct.APB3CLKDivider = RCC_HCLK_DIV1;
 
   if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
@@ -766,55 +758,42 @@ void SystemClock_Config(void)
 }
 
 /**
-  * @brief ADC2 Initialization Function
+  * @brief ADC1 Initialization Function
   * @param None
   * @retval None
   */
-static void MX_ADC2_Init(void)
+static void MX_ADC1_Init(void)
 {
 
-  /* USER CODE BEGIN ADC2_Init 0 */
+  /* USER CODE BEGIN ADC1_Init 0 */
 
-  /* USER CODE END ADC2_Init 0 */
+  /* USER CODE END ADC1_Init 0 */
 
   ADC_ChannelConfTypeDef sConfig = {0};
 
-  /* USER CODE BEGIN ADC2_Init 1 */
+  /* USER CODE BEGIN ADC1_Init 1 */
 
-  /* USER CODE END ADC2_Init 1 */
+  /* USER CODE END ADC1_Init 1 */
 
   /** Common config
   */
-  hadc2.Instance = ADC2;
-  hadc2.Init.ClockPrescaler = ADC_CLOCK_ASYNC_DIV1;
-  hadc2.Init.Resolution = ADC_RESOLUTION_12B;
-  hadc2.Init.DataAlign = ADC_DATAALIGN_RIGHT;
-  hadc2.Init.ScanConvMode = ADC_SCAN_ENABLE;
-  hadc2.Init.EOCSelection = ADC_EOC_SEQ_CONV;
-  hadc2.Init.LowPowerAutoWait = DISABLE;
-  hadc2.Init.ContinuousConvMode = DISABLE;
-  hadc2.Init.NbrOfConversion = 8;
-  hadc2.Init.DiscontinuousConvMode = DISABLE;
-  hadc2.Init.ExternalTrigConv = ADC_EXTERNALTRIG_T8_TRGO;
-  hadc2.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
-  hadc2.Init.DMAContinuousRequests = ENABLE;
-  hadc2.Init.SamplingMode = ADC_SAMPLING_MODE_NORMAL;
-  hadc2.Init.Overrun = ADC_OVR_DATA_PRESERVED;
-  hadc2.Init.OversamplingMode = DISABLE;
-  if (HAL_ADC_Init(&hadc2) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Configure Regular Channel
-  */
-  sConfig.Channel = ADC_CHANNEL_0;
-  sConfig.Rank = ADC_REGULAR_RANK_1;
-  sConfig.SamplingTime = ADC_SAMPLETIME_247CYCLES_5;
-  sConfig.SingleDiff = ADC_SINGLE_ENDED;
-  sConfig.OffsetNumber = ADC_OFFSET_NONE;
-  sConfig.Offset = 0;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  hadc1.Instance = ADC1;
+  hadc1.Init.ClockPrescaler = ADC_CLOCK_ASYNC_DIV1;
+  hadc1.Init.Resolution = ADC_RESOLUTION_12B;
+  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc1.Init.ScanConvMode = ADC_SCAN_ENABLE;
+  hadc1.Init.EOCSelection = ADC_EOC_SEQ_CONV;
+  hadc1.Init.LowPowerAutoWait = DISABLE;
+  hadc1.Init.ContinuousConvMode = DISABLE;
+  hadc1.Init.NbrOfConversion = 7;
+  hadc1.Init.DiscontinuousConvMode = DISABLE;
+  hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIG_T8_TRGO;
+  hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
+  hadc1.Init.DMAContinuousRequests = ENABLE;
+  hadc1.Init.SamplingMode = ADC_SAMPLING_MODE_NORMAL;
+  hadc1.Init.Overrun = ADC_OVR_DATA_PRESERVED;
+  hadc1.Init.OversamplingMode = DISABLE;
+  if (HAL_ADC_Init(&hadc1) != HAL_OK)
   {
     Error_Handler();
   }
@@ -822,44 +801,48 @@ static void MX_ADC2_Init(void)
   /** Configure Regular Channel
   */
   sConfig.Channel = ADC_CHANNEL_1;
+  sConfig.Rank = ADC_REGULAR_RANK_1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_247CYCLES_5;
+  sConfig.SingleDiff = ADC_SINGLE_ENDED;
+  sConfig.OffsetNumber = ADC_OFFSET_NONE;
+  sConfig.Offset = 0;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Regular Channel
+  */
+  sConfig.Channel = ADC_CHANNEL_10;
   sConfig.Rank = ADC_REGULAR_RANK_2;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
   }
 
   /** Configure Regular Channel
   */
-  sConfig.Channel = ADC_CHANNEL_5;
+  sConfig.Channel = ADC_CHANNEL_11;
   sConfig.Rank = ADC_REGULAR_RANK_3;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
   }
 
   /** Configure Regular Channel
   */
-  sConfig.Channel = ADC_CHANNEL_8;
+  sConfig.Channel = ADC_CHANNEL_12;
   sConfig.Rank = ADC_REGULAR_RANK_4;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
   }
 
   /** Configure Regular Channel
   */
-  sConfig.Channel = ADC_CHANNEL_9;
+  sConfig.Channel = ADC_CHANNEL_13;
   sConfig.Rank = ADC_REGULAR_RANK_5;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Configure Regular Channel
-  */
-  sConfig.Channel = ADC_CHANNEL_4;
-  sConfig.Rank = ADC_REGULAR_RANK_6;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
   }
@@ -867,8 +850,8 @@ static void MX_ADC2_Init(void)
   /** Configure Regular Channel
   */
   sConfig.Channel = ADC_CHANNEL_14;
-  sConfig.Rank = ADC_REGULAR_RANK_7;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  sConfig.Rank = ADC_REGULAR_RANK_6;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
   }
@@ -876,45 +859,14 @@ static void MX_ADC2_Init(void)
   /** Configure Regular Channel
   */
   sConfig.Channel = ADC_CHANNEL_15;
-  sConfig.Rank = ADC_REGULAR_RANK_8;
-  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  sConfig.Rank = ADC_REGULAR_RANK_7;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
   }
-  /* USER CODE BEGIN ADC2_Init 2 */
+  /* USER CODE BEGIN ADC1_Init 2 */
 
-  /* USER CODE END ADC2_Init 2 */
-
-}
-
-/**
-  * @brief CRC Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_CRC_Init(void)
-{
-
-  /* USER CODE BEGIN CRC_Init 0 */
-
-  /* USER CODE END CRC_Init 0 */
-
-  /* USER CODE BEGIN CRC_Init 1 */
-
-  /* USER CODE END CRC_Init 1 */
-  hcrc.Instance = CRC;
-  hcrc.Init.DefaultPolynomialUse = DEFAULT_POLYNOMIAL_ENABLE;
-  hcrc.Init.DefaultInitValueUse = DEFAULT_INIT_VALUE_ENABLE;
-  hcrc.Init.InputDataInversionMode = CRC_INPUTDATA_INVERSION_NONE;
-  hcrc.Init.OutputDataInversionMode = CRC_OUTPUTDATA_INVERSION_DISABLE;
-  hcrc.InputDataFormat = CRC_INPUTDATA_FORMAT_BYTES;
-  if (HAL_CRC_Init(&hcrc) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN CRC_Init 2 */
-
-  /* USER CODE END CRC_Init 2 */
+  /* USER CODE END ADC1_Init 2 */
 
 }
 
@@ -951,6 +903,54 @@ static void MX_GPDMA1_Init(void)
 }
 
 /**
+  * @brief I2C1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C1_Init(void)
+{
+
+  /* USER CODE BEGIN I2C1_Init 0 */
+
+  /* USER CODE END I2C1_Init 0 */
+
+  /* USER CODE BEGIN I2C1_Init 1 */
+
+  /* USER CODE END I2C1_Init 1 */
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.Timing = 0x60808CD3;
+  hi2c1.Init.OwnAddress1 = 0;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0;
+  hi2c1.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Analogue filter
+  */
+  if (HAL_I2CEx_ConfigAnalogFilter(&hi2c1, I2C_ANALOGFILTER_ENABLE) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Digital filter
+  */
+  if (HAL_I2CEx_ConfigDigitalFilter(&hi2c1, 0) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C1_Init 2 */
+
+  /* USER CODE END I2C1_Init 2 */
+
+}
+
+/**
   * @brief ICACHE Initialization Function
   * @param None
   * @retval None
@@ -966,8 +966,12 @@ static void MX_ICACHE_Init(void)
 
   /* USER CODE END ICACHE_Init 1 */
 
-  /** Enable instruction cache (default 2-ways set associative cache)
+  /** Enable instruction cache in 1-way (direct mapped cache)
   */
+  if (HAL_ICACHE_ConfigAssociativityMode(ICACHE_1WAY) != HAL_OK)
+  {
+    Error_Handler();
+  }
   if (HAL_ICACHE_Enable() != HAL_OK)
   {
     Error_Handler();
@@ -1073,15 +1077,15 @@ static void MX_SPI1_Init(void)
   hspi1.Init.Mode = SPI_MODE_MASTER;
   hspi1.Init.Direction = SPI_DIRECTION_2LINES;
   hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
-  hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
-  hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi1.Init.NSS = SPI_NSS_SOFT;
   hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
   hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
   hspi1.Init.CRCPolynomial = 0x7;
-  hspi1.Init.NSSPMode = SPI_NSS_PULSE_DISABLE;
+  hspi1.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
   hspi1.Init.NSSPolarity = SPI_NSS_POLARITY_LOW;
   hspi1.Init.FifoThreshold = SPI_FIFO_THRESHOLD_01DATA;
   hspi1.Init.MasterSSIdleness = SPI_MASTER_SS_IDLENESS_00CYCLE;
@@ -1102,6 +1106,54 @@ static void MX_SPI1_Init(void)
 }
 
 /**
+  * @brief SPI2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI2_Init(void)
+{
+
+  /* USER CODE BEGIN SPI2_Init 0 */
+
+  /* USER CODE END SPI2_Init 0 */
+
+  /* USER CODE BEGIN SPI2_Init 1 */
+
+  /* USER CODE END SPI2_Init 1 */
+  /* SPI2 parameter configuration*/
+  hspi2.Instance = SPI2;
+  hspi2.Init.Mode = SPI_MODE_MASTER;
+  hspi2.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi2.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi2.Init.NSS = SPI_NSS_SOFT;
+  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
+  hspi2.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi2.Init.CRCPolynomial = 0x7;
+  hspi2.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
+  hspi2.Init.NSSPolarity = SPI_NSS_POLARITY_LOW;
+  hspi2.Init.FifoThreshold = SPI_FIFO_THRESHOLD_01DATA;
+  hspi2.Init.MasterSSIdleness = SPI_MASTER_SS_IDLENESS_00CYCLE;
+  hspi2.Init.MasterInterDataIdleness = SPI_MASTER_INTERDATA_IDLENESS_00CYCLE;
+  hspi2.Init.MasterReceiverAutoSusp = SPI_MASTER_RX_AUTOSUSP_DISABLE;
+  hspi2.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_DISABLE;
+  hspi2.Init.IOSwap = SPI_IO_SWAP_DISABLE;
+  hspi2.Init.ReadyMasterManagement = SPI_RDY_MASTER_MANAGEMENT_INTERNALLY;
+  hspi2.Init.ReadyPolarity = SPI_RDY_POLARITY_HIGH;
+  if (HAL_SPI_Init(&hspi2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI2_Init 2 */
+
+  /* USER CODE END SPI2_Init 2 */
+
+}
+
+/**
   * @brief SPI3 Initialization Function
   * @param None
   * @retval None
@@ -1118,17 +1170,18 @@ static void MX_SPI3_Init(void)
   /* USER CODE END SPI3_Init 1 */
   /* SPI3 parameter configuration*/
   hspi3.Instance = SPI3;
-  hspi3.Init.Mode = SPI_MODE_SLAVE;
+  hspi3.Init.Mode = SPI_MODE_MASTER;
   hspi3.Init.Direction = SPI_DIRECTION_2LINES;
   hspi3.Init.DataSize = SPI_DATASIZE_8BIT;
   hspi3.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi3.Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi3.Init.NSS = SPI_NSS_HARD_INPUT;
+  hspi3.Init.NSS = SPI_NSS_SOFT;
+  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
   hspi3.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi3.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
   hspi3.Init.CRCPolynomial = 0x7;
-  hspi3.Init.NSSPMode = SPI_NSS_PULSE_DISABLE;
+  hspi3.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
   hspi3.Init.NSSPolarity = SPI_NSS_POLARITY_LOW;
   hspi3.Init.FifoThreshold = SPI_FIFO_THRESHOLD_01DATA;
   hspi3.Init.MasterSSIdleness = SPI_MASTER_SS_IDLENESS_00CYCLE;
@@ -1145,6 +1198,54 @@ static void MX_SPI3_Init(void)
   /* USER CODE BEGIN SPI3_Init 2 */
 
   /* USER CODE END SPI3_Init 2 */
+
+}
+
+/**
+  * @brief SPI6 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI6_Init(void)
+{
+
+  /* USER CODE BEGIN SPI6_Init 0 */
+
+  /* USER CODE END SPI6_Init 0 */
+
+  /* USER CODE BEGIN SPI6_Init 1 */
+
+  /* USER CODE END SPI6_Init 1 */
+  /* SPI6 parameter configuration*/
+  hspi6.Instance = SPI6;
+  hspi6.Init.Mode = SPI_MODE_MASTER;
+  hspi6.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi6.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi6.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi6.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi6.Init.NSS = SPI_NSS_SOFT;
+  hspi6.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
+  hspi6.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi6.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi6.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi6.Init.CRCPolynomial = 0x7;
+  hspi6.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
+  hspi6.Init.NSSPolarity = SPI_NSS_POLARITY_LOW;
+  hspi6.Init.FifoThreshold = SPI_FIFO_THRESHOLD_01DATA;
+  hspi6.Init.MasterSSIdleness = SPI_MASTER_SS_IDLENESS_00CYCLE;
+  hspi6.Init.MasterInterDataIdleness = SPI_MASTER_INTERDATA_IDLENESS_00CYCLE;
+  hspi6.Init.MasterReceiverAutoSusp = SPI_MASTER_RX_AUTOSUSP_DISABLE;
+  hspi6.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_DISABLE;
+  hspi6.Init.IOSwap = SPI_IO_SWAP_DISABLE;
+  hspi6.Init.ReadyMasterManagement = SPI_RDY_MASTER_MANAGEMENT_INTERNALLY;
+  hspi6.Init.ReadyPolarity = SPI_RDY_POLARITY_HIGH;
+  if (HAL_SPI_Init(&hspi6) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI6_Init 2 */
+
+  /* USER CODE END SPI6_Init 2 */
 
 }
 
@@ -1212,7 +1313,7 @@ static void MX_TIM5_Init(void)
 
   /* USER CODE END TIM5_Init 1 */
   htim5.Instance = TIM5;
-  htim5.Init.Prescaler = 25000 - 1;
+  htim5.Init.Prescaler = 25000-1;
   htim5.Init.CounterMode = TIM_COUNTERMODE_UP;
   htim5.Init.Period = 11999999;
   htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
@@ -1256,7 +1357,7 @@ static void MX_TIM6_Init(void)
 
   /* USER CODE END TIM6_Init 1 */
   htim6.Instance = TIM6;
-  htim6.Init.Prescaler = 25000 - 1;
+  htim6.Init.Prescaler = 25000-1;
   htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
   htim6.Init.Period = 9999;
   htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
@@ -1386,6 +1487,54 @@ static void MX_TIM14_Init(void)
 }
 
 /**
+  * @brief UART5 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_UART5_Init(void)
+{
+
+  /* USER CODE BEGIN UART5_Init 0 */
+
+  /* USER CODE END UART5_Init 0 */
+
+  /* USER CODE BEGIN UART5_Init 1 */
+
+  /* USER CODE END UART5_Init 1 */
+  huart5.Instance = UART5;
+  huart5.Init.BaudRate = 115200;
+  huart5.Init.WordLength = UART_WORDLENGTH_8B;
+  huart5.Init.StopBits = UART_STOPBITS_1;
+  huart5.Init.Parity = UART_PARITY_NONE;
+  huart5.Init.Mode = UART_MODE_TX_RX;
+  huart5.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart5.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart5.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart5.Init.ClockPrescaler = UART_PRESCALER_DIV1;
+  huart5.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart5) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_SetTxFifoThreshold(&huart5, UART_TXFIFO_THRESHOLD_1_8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_SetRxFifoThreshold(&huart5, UART_RXFIFO_THRESHOLD_1_8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_DisableFifoMode(&huart5) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN UART5_Init 2 */
+
+  /* USER CODE END UART5_Init 2 */
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -1398,69 +1547,71 @@ static void MX_GPIO_Init(void)
   /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
-  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOH_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOC, MAG_NCS_Pin|BAR_NCS_Pin|IMU_NCS_Pin|STAGE1_EN_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOH, SD_CS_Pin|nCS_MAG_C_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, STAGE2_EN_Pin|SEL_2_Pin|SEL_1_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(STATUS_LED_GPIO_Port, STATUS_LED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, LATCH_A_Pin|LATCH_B_Pin|LATCH_C_Pin|LATCH_D_Pin
-                          |LATCH_E_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, nCS_BARO_A_Pin|nCS_BARO_C_Pin|nCS_IMU_C_Pin, GPIO_PIN_SET);
 
-  /*Configure GPIO pins : FLT_C2_Pin FLT_D2_Pin FLT_E2_Pin FLT_D1_Pin
-                           FLT_A1_Pin FLT_B1_Pin FLT_E1_Pin */
-  GPIO_InitStruct.Pin = FLT_C2_Pin|FLT_D2_Pin|FLT_E2_Pin|FLT_D1_Pin
-                          |FLT_A1_Pin|FLT_B1_Pin|FLT_E1_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, nCS_IMU_A_Pin|nCS_IMU_B_Pin|nCS_MAG_B_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, nCS_MAG_A_Pin|nCS_BARO_B_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pins : SD_CS_Pin nCS_MAG_C_Pin */
+  GPIO_InitStruct.Pin = SD_CS_Pin|nCS_MAG_C_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : FLT_B2_Pin FLT_A2_Pin */
-  GPIO_InitStruct.Pin = FLT_B2_Pin|FLT_A2_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOH, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : MAG_NCS_Pin BAR_NCS_Pin IMU_NCS_Pin */
-  GPIO_InitStruct.Pin = MAG_NCS_Pin|BAR_NCS_Pin|IMU_NCS_Pin;
+  /*Configure GPIO pins : STATUS_LED_Pin nCS_BARO_A_Pin nCS_BARO_C_Pin nCS_IMU_C_Pin */
+  GPIO_InitStruct.Pin = STATUS_LED_Pin|nCS_BARO_A_Pin|nCS_BARO_C_Pin|nCS_IMU_C_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : nCS_IMU_A_Pin nCS_IMU_B_Pin nCS_MAG_B_Pin */
+  GPIO_InitStruct.Pin = nCS_IMU_A_Pin|nCS_IMU_B_Pin|nCS_MAG_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : STAGE2_EN_Pin SEL_2_Pin SEL_1_Pin */
-  GPIO_InitStruct.Pin = STAGE2_EN_Pin|SEL_2_Pin|SEL_1_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : FLT_C1_Pin VRBF_Pin IMU_INT_Pin */
-  GPIO_InitStruct.Pin = FLT_C1_Pin|VRBF_Pin|IMU_INT_Pin;
+  /*Configure GPIO pins : INT1_IMU_A_Pin INT1_IMU_B_Pin INT2_IMU_B_Pin */
+  GPIO_InitStruct.Pin = INT1_IMU_A_Pin|INT1_IMU_B_Pin|INT2_IMU_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : STAGE1_EN_Pin */
-  GPIO_InitStruct.Pin = STAGE1_EN_Pin;
+  /*Configure GPIO pin : INT2_IMU_A_Pin */
+  GPIO_InitStruct.Pin = INT2_IMU_A_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(INT2_IMU_A_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : nCS_MAG_A_Pin nCS_BARO_B_Pin */
+  GPIO_InitStruct.Pin = nCS_MAG_A_Pin|nCS_BARO_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(STAGE1_EN_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : LATCH_A_Pin LATCH_B_Pin LATCH_C_Pin LATCH_D_Pin
-                           LATCH_E_Pin */
-  GPIO_InitStruct.Pin = LATCH_A_Pin|LATCH_B_Pin|LATCH_C_Pin|LATCH_D_Pin
-                          |LATCH_E_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : EFUSE_PG_Pin INT2_IMU_C_Pin INT1_IMU_C_Pin */
+  GPIO_InitStruct.Pin = EFUSE_PG_Pin|INT2_IMU_C_Pin|INT1_IMU_C_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
@@ -1469,8 +1620,6 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-
-
 void print_bytes_binary(const uint8_t *data, size_t len) {
     for (size_t i = 0; i < len; i++) {
         for (int bit = 7; bit >= 0; bit--) {
@@ -1491,7 +1640,8 @@ void reset_filter(arm_matrix_instance_f32* xFilter,
 				  fmf_first_order_t* groundBaro,
 				  fmf_first_order_t* groundGPS,
 				  fmf_second_order_t* flightBaro,
-				  float32_t* Rb) {
+				  float32_t* Rb,
+				  bool* fallbackDR) {
 
 	// set x0, P, Q, R
 	get_x0(xFilter);
@@ -1512,6 +1662,7 @@ void reset_filter(arm_matrix_instance_f32* xFilter,
 	fmf_second_order_init(flightBaro, initialAltitude, get_initial_baro_flight_beta(), dt);
 
 	*Rb = get_Rb0();
+	*fallbackDR = false;
 }
 
 void launch_procedure(arm_matrix_instance_f32* xFilter,
@@ -1522,7 +1673,8 @@ void launch_procedure(arm_matrix_instance_f32* xFilter,
 					  fmf_first_order_t* groundBaro,
 					  fmf_first_order_t* groundGPS,
 					  fmf_second_order_t* flightBaro,
-					  float32_t* Rb) {
+					  float32_t* Rb,
+					  bool* fallbackDR) {
 
 	 // After receiving a RECO launch command, the rocket doesn't start actually
 	 // moving until 1.5 to 3 seconds later. By waiting 1.4 seconds, we ensure that
@@ -1544,7 +1696,7 @@ void launch_procedure(arm_matrix_instance_f32* xFilter,
 	HAL_TIM_Base_Start_IT(&htim6); // Start drouge timer
 
 	// Reset the state vectors and the covariance matrix to pre-flight state
-	reset_filter(xFilter, PFilter, QFilter, RFilter, RqFilter, groundBaro, groundGPS, flightBaro, Rb);
+	reset_filter(xFilter, PFilter, QFilter, RFilter, RqFilter, groundBaro, groundGPS, flightBaro, Rb, fallbackDR);
 }
 
 void gather_mag_data(void) {
@@ -1586,154 +1738,6 @@ void gather_baro_data(void) {
 	PERF_END(PERF_GATHER_BARO, 1);
 }
 
-void gather_adc_data(void) {
-	// The mapping between the index, the channel number of ADC 2, and the pin name
-	// in STM32CubeIDE, and the pin name in Altium.
-	// idx = 0: Channel 0: VREF_CH2_DR1 : VREF-FB2-A
-	// idx = 1: Channel 1: SNS_2 		: SNS-2
-	// idx = 2: Channel 5: VREF_CH1_DR2	: VREF-FB2-B
-	// idx = 3: Channel 8: VSNS_3V3		: VSNS-3V3
-	// idx = 4: Channel 9: VREF_CH2_DR2	: VREF-FB2-B
-	// idx = 5: Channel 13: VSNS_24V	: VSNS-24V
-	// idx = 6: Channel 14: SNS_1		: SNS-1
-	// idx = 7: Channel 15: VREF_CH1_DR1: VREF-FB1-A
-
-	// We multiply by 11 for the v_rail_24v because that is it's gain due to a resistor
-	// divider.
-	doubleBuffReco[writeIdx].vref_ch2_dr1 = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[0];
-	doubleBuffReco[writeIdx].sns2_current = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[1];
-	doubleBuffReco[writeIdx].vref_ch1_dr2 = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[2];
-	doubleBuffReco[writeIdx].v_rail_3v3   = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[3] * 2;
-	doubleBuffReco[writeIdx].vref_ch2_dr2 = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[4];
-	doubleBuffReco[writeIdx].v_rail_24v   = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[5] * 11;
-	doubleBuffReco[writeIdx].sns1_current = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[6];
-	doubleBuffReco[writeIdx].vref_ch1_dr1 = ADC_RAW_TO_VOLTAGE * (float32_t) ADC_DATA[7];
-
-	//  Debugging for GUI
-//		printf("Time: %d\n", get_system_time() / 1000);
-//		printf("Write Idx: %d\n", (uint8_t) writeIdx);
-//		printf("24V Rail: %f V\n", doubleBuffReco[writeIdx].v_rail_24v);
-//		printf("3V3 Rail: %f V\n", doubleBuffReco[writeIdx].v_rail_3v3);
-
-	// By toggling the SEL pins, we can now measure the current on the other channel.
-	// SEL = LOW, measure current on channel 1. SEL = HIGH, measure current on channel 2
-	// 1 and 2 refer to particular recovery driver.
-
-	// RECO Microcontroller A: Driver A
-	// RECO Microcontroller B: Driver B and D
-	// RECO Microcontroller C: Driver C E
-	HAL_GPIO_TogglePin(SEL_1_GPIO_Port, SEL_1_Pin);
-	HAL_GPIO_TogglePin(SEL_2_GPIO_Port, SEL_2_Pin);
-}
-
-void gather_gps_data(void) {
-    gps_data_t gpsData;
-    if (extract_gps_data(&gpsData)) {
-      fcData[writeIdx].gpsLLA[0] = gpsData.latitude;
-      fcData[writeIdx].gpsLLA[1] = gpsData.longtitude;
-      fcData[writeIdx].gpsLLA[2] = gpsData.altitude;
-      fcData[writeIdex].valid = true;
-    }
-}
-
-void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi) {
-
-	if (hspi->Instance == SPI3) {
-
-		if (fcData[sendIdx].opcode == LAUNCH) {
-		  // Once we receive a launch command from FC, do the following:
-		  //    1. Set the current time since power on of RECO for the launchCmdTime
-		  //    2. Set the launch pending flag to be true
-		  //    3. Set the received bit in both messages to RECO to be true
-
-		  launchCmdTime = get_system_time();   // Record when opcode arrived
-		  launchPending = true;            // Arm delayed launch. Next iteration of the main loop will run launch_procedure()
-
-		  // Set both buffers to have their received bit to 1
-			doubleBuffReco[sendIdx].received = 1;
-			doubleBuffReco[writeIdx].received = 1;
-		}
-
-    // If we get GPS data and we don't have a fresh set of data,
-    // increment the counter indicating fresh set of GPS data
-		if (fcData[sendIdx].opcode == DATA && !atomic_load(&gpsEventCount)) {
-			atomic_fetch_add(&gpsEventCount, 1);
-		}
-
-		// If we get a message from FC then we reset RECO
-		// by powering off and turning it back on
-		if (fcData[sendIdx].opcode == RESET_STM) {
-			NVIC_SystemReset();
-		}
-
-		if (fcData[sendIdx].opcode == PROCESS) {
-			process_noise_t* newProcessNoise = (process_noise_t*) &fcData[sendIdx];
-
-      // Set the initial values for all sub-matrices
-			set_nu_gv0(newProcessNoise->nu_gv_mat);
-			set_nu_gu0(newProcessNoise->nu_gu_mat);
-			set_nu_av0(newProcessNoise->nu_av_mat);
-			set_nu_au0(newProcessNoise->nu_au_mat);
-
-      // Compute the new initial Q from the sub-matrices set in the above functions
-			compute_Q0(dt);
-
-      // Reset the filter to get the new Q matrix
-			resetFilterFlag = true;
-		}
-
-		if (fcData[sendIdx].opcode == MEASUREMENT) {
-			measurement_noise_t* newMeasurementNoise = (measurement_noise_t*) &fcData[sendIdx];
-			set_R0(newMeasurementNoise->gpsNoiseMatrix); // Set GPS Noise Matrix
-			set_Rb0(newMeasurementNoise->barometer_noise); // Set Barometer Noise
-			resetFilterFlag = true; // Tell RECO to restart the filter on next iteration and to grab new initial values
-		}
-
-		if (fcData[sendIdx].opcode == STATE_VECTOR) {
-			state_vector_message_t* newStateVector = (state_vector_message_t*) &fcData[sendIdx];
-			set_x0((float32_t*) &newStateVector->state_vector); // Set the inital state vector
-			resetFilterFlag = true;
-		}
-
-		if (fcData[sendIdx].opcode == COVARIANCE) {
-			initial_covariance_t* newCovarianceVector = (initial_covariance_t*) &fcData[sendIdx];
-			set_uncertanties(newCovarianceVector->att_unc0,
-							 newCovarianceVector->pos_unc0,
-							 newCovarianceVector->vel_unc0,
-							 newCovarianceVector->gbias_unc0,
-							 newCovarianceVector->abias_unc0,
-							 newCovarianceVector->gsf_unc0,
-							 newCovarianceVector->asf_unc0); // Set the initial uncertanties
-			compute_P0(); // Compute the new covariance matrix with the new uncertanties
-			resetFilterFlag = true;
-		}
-
-		//
-		if (fcData[sendIdx].opcode == TIMER) {
-			timer_values_t* newTimerValues = (timer_values_t*) &fcData[sendIdx];
-			ekf_enabled = !newTimerValues->drougeTimerEnable;
-			drouge_timer_set = (uint32_t) newTimerValues->drougeTimer;
-			resetFilterFlag = true;
-		}
-
-
-		if (fcData[sendIdx].opcode == ALTIMETER) {
-			altimeter_offsets_t* newAltimetersOffset = (altimeter_offsets_t*) &fcData[sendIdx];
-			ekfLockoutTimer = newAltimetersOffset->ekf_lockout; //
-			setHeightOffsetAltimeter(newAltimetersOffset->hOffsetAlt);
-			setHeightOffsetFilter(newAltimetersOffset->hOffsetFilter);
-			set_initial_gains(newAltimetersOffset->ground_baro_fmf_parameter,
-							  newAltimetersOffset->flight_baro_fmf_parameter,
-							  newAltimetersOffset->ground_gps_fmf_parameter);
-			resetFilterFlag = true;
-		}
-
-    // Re-arm the DMA transaction such that RECO-FC comms
-		HAL_SPI_TransmitReceive_DMA(&hspi3, (uint8_t*) &doubleBuffReco[sendIdx], (uint8_t*) &fcData[sendIdx], MESSAGE_SIZE);
-	}
-
-}
-
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 
 	//	  TIM14:  Timer used to get barometer data (updates at 400 Hz)
@@ -1754,8 +1758,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
         stage2Enabled = true;
 
         // Set off any remaining ematches to safe the vehicle
-        HAL_GPIO_WritePin(STAGE1_EN_GPIO_Port, STAGE1_EN_Pin, GPIO_PIN_SET);
-        HAL_GPIO_WritePin(STAGE2_EN_GPIO_Port, STAGE2_EN_Pin, GPIO_PIN_SET);
 
         // Tell FC we have enabled both of stage1 and stage2 ematches
         doubleBuffReco[writeIdx].stage1En = true;
@@ -1778,13 +1780,20 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 			stage1Enabled = true;
 
 	        // Set off any remaining ematches to safe the vehicle
-	        HAL_GPIO_WritePin(STAGE1_EN_GPIO_Port, STAGE1_EN_Pin, GPIO_PIN_SET);
 
 	        // Tell FC we have enabled both of stage1 and stage2 ematches
 	        doubleBuffReco[writeIdx].stage1En = true;
 	        doubleBuffReco[sendIdx].stage1En = true;
 		}
 	}
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
+
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+
 }
 
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
@@ -1887,6 +1896,40 @@ void delay(uint32_t wait)
 
 /* USER CODE END 4 */
 
+ /* MPU Configuration */
+
+void MPU_Config(void)
+{
+  MPU_Region_InitTypeDef MPU_InitStruct = {0};
+  MPU_Attributes_InitTypeDef MPU_AttributesInit = {0};
+
+  /* Disables the MPU */
+  HAL_MPU_Disable();
+
+  /** Initializes and configures the Region 0 and the memory to be protected
+  */
+  MPU_InitStruct.Enable = MPU_REGION_ENABLE;
+  MPU_InitStruct.Number = MPU_REGION_NUMBER0;
+  MPU_InitStruct.BaseAddress = 0x08FFF000;
+  MPU_InitStruct.LimitAddress = 0x08FFFFFF;
+  MPU_InitStruct.AttributesIndex = MPU_ATTRIBUTES_NUMBER0;
+  MPU_InitStruct.AccessPermission = MPU_REGION_ALL_RO;
+  MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+  MPU_InitStruct.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+
+  HAL_MPU_ConfigRegion(&MPU_InitStruct);
+
+  /** Initializes and configures the Attribute 0 and the memory to be protected
+  */
+  MPU_AttributesInit.Number = MPU_ATTRIBUTES_NUMBER0;
+  MPU_AttributesInit.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
+
+  HAL_MPU_ConfigMemoryAttributes(&MPU_AttributesInit);
+  /* Enables the MPU */
+  HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
+
+}
+
 /**
   * @brief  This function is executed in case of error occurrence.
   * @retval None
@@ -1901,8 +1944,7 @@ void Error_Handler(void)
   }
   /* USER CODE END Error_Handler_Debug */
 }
-
-#ifdef  USE_FULL_ASSERT
+#ifdef USE_FULL_ASSERT
 /**
   * @brief  Reports the name of the source file and the source line number
   *         where the assert_param error has occurred.

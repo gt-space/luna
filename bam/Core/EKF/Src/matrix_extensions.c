@@ -161,7 +161,7 @@ void arm_mat_get_diag_f64(const arm_matrix_instance_f64* inputMatrix, arm_matrix
         pOut[i * n + i] = pIn[i];
     }
 
-    arm_mat_init_f32(outputMatrix, n, n, outputData);
+    arm_mat_init_f64(outputMatrix, n, n, outputData);
 }
 
 /**
@@ -448,7 +448,7 @@ void arm_mat_add_f64(arm_matrix_instance_f64* pSrcA, arm_matrix_instance_f64* pS
 
 }
 
-// Scale a double precision matrix using some scalar
+// Scale a double precision matrix using some scalar 
 void arm_mat_scale_f64(arm_matrix_instance_f64* pSrcA, float64_t scaleVal, arm_matrix_instance_f64* dest) {
 
 	uint32_t length = pSrcA->numCols * pSrcA->numRows;
@@ -456,3 +456,4 @@ void arm_mat_scale_f64(arm_matrix_instance_f64* pSrcA, float64_t scaleVal, arm_m
 		dest->pData[i] = pSrcA->pData[i] * scaleVal;
 	}
 }
+

@@ -1,0 +1,4 @@
+../Core/EKF/Src/update_sensors.c:36:6:update_GPS	1
+../Core/EKF/Src/update_sensors.c:199:6:update_mag	1
+../Core/EKF/Src/update_sensors.c:346:6:update_baro	1
+../Core/EKF/Src/update_sensors.c:488:6:update_baro_new	9

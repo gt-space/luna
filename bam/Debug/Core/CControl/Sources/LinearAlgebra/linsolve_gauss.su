@@ -1,0 +1,2 @@
+../Core/CControl/Sources/LinearAlgebra/linsolve_gauss.c:63:13:triu	56	static
+../Core/CControl/Sources/LinearAlgebra/linsolve_gauss.c:26:6:linsolve_gauss	64	static
