@@ -136,7 +136,8 @@ struct Args {
     #[arg(value_enum, value_name = "COMMAND")]
     commands: Vec<SensorCommands>,
 
-    /// Use BAM (one MCU + UDP driver) instead of normal RECO (three MCUs + SPI driver)
+    /// Use BAM (one MCU + UDP driver) instead of normal RECO (three MCUs + SPI
+    /// driver)
     #[arg(long, default_value_t = false, global = true)]
     bam: bool,
 

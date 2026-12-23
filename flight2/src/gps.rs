@@ -34,7 +34,8 @@ pub enum RecoControlMessage {
     /// Informs all RECO MCUs (or BAM) that the rocket has launched.
     Launch,
 
-    /// Requests that all RECO MCUs (or BAM) initialize (or reinitialize) their EKFs.
+    /// Requests that all RECO MCUs (or BAM) initialize (or reinitialize) their
+    /// EKFs.
     InitEKF,
 
     /// Sends process noise matrix to RECO.
@@ -329,7 +330,8 @@ impl GpsManager {
                     print_gps,
                 );
 
-                // Keep normal RECO shutdown, but let BAM UDP continue without GPS
+                // Keep normal RECO shutdown, but let BAM UDP continue without
+                // GPS
                 if !bam {
                     running_for_gps.store(false, Ordering::Relaxed);
                 }
@@ -340,7 +342,8 @@ impl GpsManager {
             });
         }
 
-        // Spawn RECO + logging worker thread (200Hz, SPI normally or UDP with BAM, no I2C).
+        // Spawn RECO + logging worker thread (200Hz, SPI normally or UDP with
+        // BAM, no I2C).
         {
             let running_for_reco = running.clone();
             let gps_state_for_reco = shared_gps_state.clone();
@@ -653,8 +656,8 @@ fn gps_worker_loop(
             let mut reco_states: [Option<RecoState>; 3] = [None, None, None];
             for (index, driver) in reco_drivers.iter_mut().enumerate() {
                 let name = reco_mcu_name(bam, index);
-                // Normal RECO will still use default RecoState for unavailable MCUs
-                // BAM will keep them as None
+                // Normal RECO will still use default RecoState for unavailable
+                // MCUs BAM will keep them as None
                 if !bam {
                     reco_states[index] = Some(RecoState::default());
                 }

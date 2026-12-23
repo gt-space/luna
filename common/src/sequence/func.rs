@@ -311,7 +311,8 @@ pub fn reco_recvd_launch() -> PyResult<bool> {
     // values that are None are ignored for reco_recvd_launch
     // this is so BAM launch command actually works
     // BAM mode makes index 1 and 2 as None (since only one MCU)
-    // Normal mode (when failed) makes them RecoState::default(), which has reco_recvd_launch false
+    // Normal mode (when failed) makes them RecoState::default(), which has
+    // reco_recvd_launch false
     let reco = &vehicle_state.reco.0;
     let reco_recvd_launch = reco.iter().any(|r| r.is_some())
         && reco
