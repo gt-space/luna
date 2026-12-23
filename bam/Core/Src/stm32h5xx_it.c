@@ -59,6 +59,9 @@ extern DMA_NodeTypeDef Node_GPDMA1_Channel3;
 extern DMA_QListTypeDef List_GPDMA1_Channel3;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel3;
 extern ADC_HandleTypeDef hadc1;
+extern DMA_HandleTypeDef handle_GPDMA2_Channel5;
+extern DMA_HandleTypeDef handle_GPDMA2_Channel4;
+extern SPI_HandleTypeDef hspi6;
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim6;
 extern TIM_HandleTypeDef htim13;
@@ -304,6 +307,48 @@ void UART5_IRQHandler(void)
   /* USER CODE BEGIN UART5_IRQn 1 */
 
   /* USER CODE END UART5_IRQn 1 */
+}
+
+/**
+  * @brief This function handles SPI6 global interrupt.
+  */
+void SPI6_IRQHandler(void)
+{
+  /* USER CODE BEGIN SPI6_IRQn 0 */
+
+  /* USER CODE END SPI6_IRQn 0 */
+  HAL_SPI_IRQHandler(&hspi6);
+  /* USER CODE BEGIN SPI6_IRQn 1 */
+
+  /* USER CODE END SPI6_IRQn 1 */
+}
+
+/**
+  * @brief This function handles GPDMA2 Channel 4 global interrupt.
+  */
+void GPDMA2_Channel4_IRQHandler(void)
+{
+  /* USER CODE BEGIN GPDMA2_Channel4_IRQn 0 */
+
+  /* USER CODE END GPDMA2_Channel4_IRQn 0 */
+  HAL_DMA_IRQHandler(&handle_GPDMA2_Channel4);
+  /* USER CODE BEGIN GPDMA2_Channel4_IRQn 1 */
+
+  /* USER CODE END GPDMA2_Channel4_IRQn 1 */
+}
+
+/**
+  * @brief This function handles GPDMA2 Channel 5 global interrupt.
+  */
+void GPDMA2_Channel5_IRQHandler(void)
+{
+  /* USER CODE BEGIN GPDMA2_Channel5_IRQn 0 */
+
+  /* USER CODE END GPDMA2_Channel5_IRQn 0 */
+  HAL_DMA_IRQHandler(&handle_GPDMA2_Channel5);
+  /* USER CODE BEGIN GPDMA2_Channel5_IRQn 1 */
+
+  /* USER CODE END GPDMA2_Channel5_IRQn 1 */
 }
 
 /**

@@ -33,15 +33,17 @@ const char* perf_names[PERF_COUNT] = {
     "update_baro",
     "nearestPSD",
     "eig",
+	"p2alt",
 	"gather_baro",
 	"gather_mag",
 	"gather_imu",
-    "p2alt",
+	"gather_gps",
 	"filter_dp_dh",
 	"baro_kalman_update",
 	"add 21x21",
 	"multiply 21x21",
-	"memcpy 21x21"
+	"memcpy 21x21",
+	"write_state_vector"
 };
 
 /**

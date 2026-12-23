@@ -8,14 +8,15 @@
 //! communication. Hardware chip select (CE0/CE1) is automatically controlled by
 //! the kernel driver.
 //!
-//! Additionally provides a secondary driver for UDP communication with BAM/RECO,
-//! technically through a ETH-UART converter
+//! Additionally provides a secondary driver for UDP communication with
+//! BAM/RECO, technically through a ETH-UART converter
 
 use std::{
-    fmt, io,
+    fmt,
     fs::{File, OpenOptions},
-    os::unix::io::{AsRawFd, RawFd},
+    io,
     net::{SocketAddr, UdpSocket},
+    os::unix::io::{AsRawFd, RawFd},
 };
 
 pub use common::comm::reco::{

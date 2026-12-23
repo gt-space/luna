@@ -30,7 +30,7 @@ bool drougeChuteCheck(float32_t deltaAlt, uint32_t* altStart, uint32_t currentTi
 	// deltaAlt is the altitude between the previous and current iteration
 	if (deltaAlt < -1.0f) {
 		// Start the timer for three seconds when the timer hasn't started
-		// and the altitude is decreasing 
+		// and the altitude is decreasing
 		if (*altStart == UINT32_MAX) {
 			*altStart = now;
 		}
@@ -155,7 +155,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 				arm_matrix_instance_f32* Pplus,
 				float32_t xPlusBuff[22*1],
 				float32_t PPlusBuff[21*21],
-				fc_message_t* fcData,
+				bool* gpsValid,
 				bool* fallbackDR,
 				uint32_t numIterations
 				PERF_ARG) {
@@ -174,7 +174,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 	float32_t vn = xPrev->pData[7];
 	float32_t ve = xPrev->pData[8];
 
-	// Fill the components of the state vector defined with the values from 
+	// Fill the components of the state vector defined with the values from
 	// the current state
 	getStateQuaternion(xPrev, &q, qData);
 	getStatePosition(xPrev, &lla, llaData);
@@ -186,7 +186,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 
 	//printf("P 4th Index: %f\n", PPrev->pData)
 
-	// Computes the angular velocity using the gyro data from the IMU in the 
+	// Computes the angular velocity using the gyro data from the IMU in the
 	// non-inertial body frame in rad/s
 	compute_what(&q, &gBias, &GSF, phi, h, vn, ve, we, wMeas, &wHat, wHatData PERF_PASS);
 
@@ -215,13 +215,12 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 	new_gps_measurement = true;
 	#else
 	new_baro_measurement = atomic_load(&baroEventCount);
-	new_gps_measurement = fcData->valid;
+	new_gps_measurement = *gpsValid;
 	#endif
 
 	if (new_gps_measurement) {
 
 		// fcData->body.valid
-		fcData->valid = false;
 		update_GPS(xPlus, Pplus, H, R, llaMeas,
 				   &xPlusGPS, &PplusGPS, xPlusGPSData, PplusGPSData PERF_PASS);
 

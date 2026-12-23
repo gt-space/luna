@@ -243,7 +243,7 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 				arm_matrix_instance_f32* Pplus,
 				float32_t xPlusBuff[22*1],
 				float32_t PPlusBuff[21*21],
-				fc_message_t* fcData,
+				bool* gpsValid,
 				bool* fallbackDR,
 				uint32_t numIterations
 				PERF_ARG);

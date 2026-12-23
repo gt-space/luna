@@ -18,7 +18,19 @@ typedef enum {
 	LAUNCH 			= 0x79,
 } COMMS_OPCODE_T;
 
-// 192 bytes
+typedef enum {
+	FATFS_INIT_ERROR = 0,
+	FATFS_MOUNT_ERROR = 1,
+	FATFS_OPEN_ERROR = 2,
+	FATFS_WRITE_ERROR = 3,
+	FATFS_CLOSE_ERROR = 4,
+} FATFS_STATUS_T;
+
+typedef enum {
+	NO_GPS_FIX = 0,
+	GPS_FIX_ENABLED = 1,
+};
+
 typedef struct __attribute__((packed)) {
 		float32_t quaternion[4]; // attitude of vehicle
 		float32_t llaPos[3]; // position of vehicle in long, lat, and altitude frame
@@ -32,14 +44,12 @@ typedef struct __attribute__((packed)) {
 		float32_t magData[3]; // XYZ Magnetometer Data
 		float32_t temperature; // Temperature from barometer
 		float32_t pressure;    // Pressure from barometer
-		float32_t vref_ch1_dr1;  // Channel 1 Driver 1 Voltage (VREF-FB1-A)
-		float32_t vref_ch1_dr2;  // Channel 1 Driver 2 Voltage (VREF-FB1-B)
-		float32_t vref_ch2_dr1;  // Channel 2 Driver 1 Voltage (VREF-FB2-A)
-		float32_t vref_ch2_dr2;  // Channel 2 Driver 2 Voltage (VREF-FB2-B)
-		float32_t sns1_current; // Recovery Driver 1 current
-		float32_t sns2_current; // Recovery Driver 2 current
-		float32_t v_rail_24v; // 24 V Rail Voltage
-		float32_t v_rail_3v3; // 3.3 V Rail Voltage
+		float32_t gpsData[3]; // Raw GPS position measurement (LLA) Starts at Channel 1 Driver 1 Voltage (VREF-FB1-A)
+		float32_t isns_baroa_filt;  // Channel 2 Driver 2 Voltage (VREF-FB2-B)
+		float32_t isns_maga_filt; // Recovery Driver 1 current error for gps
+		float32_t v_rail_5v; // Recovery Driver 2 current
+		float32_t v_rail_12v; // 24 V Rail Voltage
+		float32_t  status; // 3.3 V Rail Voltage
 		float32_t fading_memory_baro;
 		float32_t fading_memory_gps;
 		uint8_t stage1En;        // Pulled high when STM32 says to deploy drouge
@@ -135,11 +145,20 @@ typedef struct __attribute__((packed)) {
 	uint8_t padding2[163];
 } fc_message_t;
 
-
-/*
-_Static_assert(sizeof(state_vector_message_t) == 180, "Bad packet size");
-_Static_assert(sizeof(process_noise_t) == 180, "Bad packet size");
-_Static_assert(sizeof(timer_values_t) == 180, "Bad packet size");
-*/
+/* All communication packets share the same 192-byte wire size. */
+_Static_assert(sizeof(reco_message_t) == 192U, "reco_message_t must be 192 bytes");
+_Static_assert(sizeof(state_vector_message_t) == 192U,
+		"state_vector_message_t must be 192 bytes");
+_Static_assert(sizeof(process_noise_t) == 192U,
+		"process_noise_t must be 192 bytes");
+_Static_assert(sizeof(measurement_noise_t) == 192U,
+		"measurement_noise_t must be 192 bytes");
+_Static_assert(sizeof(initial_covariance_t) == 192U,
+		"initial_covariance_t must be 192 bytes");
+_Static_assert(sizeof(timer_values_t) == 192U,
+		"timer_values_t must be 192 bytes");
+_Static_assert(sizeof(altimeter_offsets_t) == 192U,
+		"altimeter_offsets_t must be 192 bytes");
+_Static_assert(sizeof(fc_message_t) == 192U, "fc_message_t must be 192 bytes");
 
 #endif
