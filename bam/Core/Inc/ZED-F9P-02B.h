@@ -23,6 +23,7 @@
 #define GPS_I2C_ADDR ((uint16_t)(GPS_I2C_ADDR_7BIT<<1)) // 0x42 is the 7-bit address, shift for STM HAL
 
 // Return data type
+// Return data type 
 typedef enum {
   GPS_OK = 0,           // GNSS_FIX is ok
   GPS_NO_NEW_DATA,      // Likely to be called a lot due to Hz mismatch
