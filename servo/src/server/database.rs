@@ -186,3 +186,72 @@ impl Database {
         Ok(mappings)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ntest::timeout;
+
+    use super::*;
+
+    #[test]
+    #[timeout(5000)]
+    fn volatile_opens_an_in_memory_database() {
+        let database = Database::volatile().unwrap();
+
+        let value: i32 = database
+            .connection
+            .blocking_lock()
+            .query_row("SELECT 42", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(value, 42);
+    }
+
+    #[test]
+    #[timeout(5000)]
+    fn volatile_databases_are_independent() {
+        let first = Database::volatile().unwrap();
+        let second = Database::volatile().unwrap();
+
+        first
+            .connection
+            .blocking_lock()
+            .execute_batch("CREATE TABLE Marker (value INTEGER)")
+            .unwrap();
+
+        assert!(second
+            .connection
+            .blocking_lock()
+            .prepare("SELECT value FROM Marker")
+            .is_err());
+    }
+
+    #[test]
+    #[timeout(5000)]
+    fn open_creates_a_database_file() {
+        let path =
+            std::env::temp_dir().join(format!("servo-test-db-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+
+        let database = Database::open(&path).unwrap();
+        database
+            .connection
+            .blocking_lock()
+            .execute_batch("CREATE TABLE Marker (value INTEGER)")
+            .unwrap();
+
+        assert!(path.exists());
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn open_reports_errors_for_unwritable_paths() {
+        let path = std::env::temp_dir()
+            .join(format!("servo-test-missing-dir-{}", std::process::id()))
+            .join("database.sqlite");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+
+        let error = Database::open(&path).expect_err("a missing parent directory should fail");
+
+        assert!(matches!(error, rusqlite::Error::SqliteFailure(_, _)));
+    }
+}

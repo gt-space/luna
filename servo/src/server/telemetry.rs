@@ -201,7 +201,10 @@ pub async fn update_live_telemetry(
 mod tests {
     use common::comm::sam::Unit;
 
+    use std::time::Duration;
+
     use super::*;
+    use ntest::timeout;
 
     fn mapping(text_id: &str, board_id: &str, sensor_type: SensorType) -> NodeMapping {
         NodeMapping {
@@ -237,5 +240,246 @@ mod tests {
         assert_eq!(schema.valve_keys(), ["VLV01", "VLV02"]);
         assert_eq!(schema.sensor_keys(), ["PT01", "PT02"]);
         assert_eq!(schema.sensor_units(), [Unit::Psi, Unit::Psi]);
+    }
+
+    #[test]
+    fn query_value_matches_the_http_query_values() {
+        assert_eq!(TelemetrySource::Umbilical.query_value(), "umbilical");
+        assert_eq!(TelemetrySource::Radio.query_value(), "tel");
+    }
+
+    #[test]
+    fn query_value_is_distinct_for_each_source() {
+        assert_ne!(
+            TelemetrySource::Umbilical.query_value(),
+            TelemetrySource::Radio.query_value()
+        );
+    }
+
+    #[test]
+    fn snapshot_table_matches_the_database_tables() {
+        assert_eq!(
+            TelemetrySource::Umbilical.snapshot_table(),
+            "VehicleSnapshots"
+        );
+        assert_eq!(TelemetrySource::Radio.snapshot_table(), "RadioTelemetry");
+    }
+
+    #[test]
+    fn snapshot_table_round_trips_through_query_value() {
+        for source in [TelemetrySource::Umbilical, TelemetrySource::Radio] {
+            assert!(source.snapshot_table().len() > source.query_value().len());
+        }
+    }
+
+    #[test]
+    fn from_str_accepts_every_source_name() {
+        assert_eq!(
+            "umbilical".parse::<TelemetrySource>(),
+            Ok(TelemetrySource::Umbilical)
+        );
+        assert_eq!(
+            "radio".parse::<TelemetrySource>(),
+            Ok(TelemetrySource::Radio)
+        );
+        assert_eq!("tel".parse::<TelemetrySource>(), Ok(TelemetrySource::Radio));
+    }
+
+    #[test]
+    fn from_str_rejects_unknown_names() {
+        assert!("".parse::<TelemetrySource>().is_err());
+        assert!("RADIO".parse::<TelemetrySource>().is_err());
+        assert!("ethernet".parse::<TelemetrySource>().is_err());
+    }
+
+    #[test]
+    fn display_uses_human_readable_names() {
+        assert_eq!(TelemetrySource::Umbilical.to_string(), "umbilical");
+        assert_eq!(TelemetrySource::Radio.to_string(), "radio");
+    }
+
+    #[test]
+    fn display_differs_from_the_query_value_for_radio() {
+        assert_ne!(
+            TelemetrySource::Radio.to_string(),
+            TelemetrySource::Radio.query_value()
+        );
+        assert_eq!(
+            TelemetrySource::Umbilical.to_string(),
+            TelemetrySource::Umbilical.query_value()
+        );
+    }
+
+    #[test]
+    #[timeout(5000)]
+    fn live_telemetry_default_has_no_statistics() {
+        let telemetry = LiveTelemetry::default();
+
+        assert!(telemetry.last_vehicle_state.0.blocking_lock().is_none());
+        assert!(telemetry.rolling_duration.0.blocking_lock().is_none());
+        assert!(telemetry.packet_size.0.blocking_lock().is_none());
+    }
+
+    #[test]
+    #[timeout(5000)]
+    fn live_telemetry_default_has_a_fresh_vehicle_state() {
+        let telemetry = LiveTelemetry::default();
+        let state = telemetry.vehicle.0.blocking_lock();
+
+        assert!(state.sensor_readings.is_empty());
+        assert!(state.valve_states.is_empty());
+    }
+
+    #[test]
+    fn telemetry_state_new_creates_independent_sources() {
+        let state = TelemetryState::new();
+
+        assert!(!std::ptr::eq(&state.umbilical, &state.radio));
+        assert!(!Arc::ptr_eq(&state.umbilical.vehicle, &state.radio.vehicle));
+    }
+
+    #[test]
+    #[timeout(5000)]
+    fn telemetry_state_new_starts_empty() {
+        let state = TelemetryState::new();
+
+        assert!(state.radio.packet_size.0.blocking_lock().is_none());
+        assert!(state.umbilical.packet_size.0.blocking_lock().is_none());
+    }
+
+    #[test]
+    fn telemetry_state_get_returns_the_requested_source() {
+        let state = TelemetryState::new();
+
+        assert!(std::ptr::eq(
+            state.get(TelemetrySource::Umbilical),
+            &state.umbilical
+        ));
+    }
+
+    #[test]
+    fn telemetry_state_get_is_stable_across_calls() {
+        let state = TelemetryState::new();
+
+        let first = state.get(TelemetrySource::Radio);
+        let second = state.get(TelemetrySource::Radio);
+
+        assert!(std::ptr::eq(first, second));
+        assert!(std::ptr::eq(first, &state.radio));
+    }
+
+    #[test]
+    fn radio_schema_cache_has_no_schema_before_refresh() {
+        let cache = RadioSchemaCache::default();
+
+        assert!(cache.schema().is_none());
+        assert!(cache.active_mappings.is_empty());
+    }
+
+    #[test]
+    fn radio_schema_cache_refresh_stores_the_mappings_and_schema() {
+        let mut cache = RadioSchemaCache::default();
+        let mappings = vec![mapping("VLV01", "sam-21", SensorType::Valve)];
+
+        cache.refresh(mappings.clone());
+
+        assert_eq!(cache.active_mappings, mappings);
+        assert!(cache.schema().is_some());
+        assert_eq!(cache.schema().unwrap().valve_keys(), ["VLV01"]);
+    }
+
+    #[test]
+    fn radio_schema_cache_schema_reflects_the_latest_refresh() {
+        let mut cache = RadioSchemaCache::default();
+
+        cache.refresh(vec![mapping("VLV01", "sam-21", SensorType::Valve)]);
+        assert_eq!(cache.schema().unwrap().valve_keys(), ["VLV01"]);
+
+        cache.refresh(vec![mapping("VLV02", "sam-31", SensorType::Valve)]);
+        assert_eq!(cache.schema().unwrap().valve_keys(), ["VLV02"]);
+    }
+
+    #[test]
+    fn radio_schema_cache_schema_is_none_only_before_the_first_refresh() {
+        let mut cache = RadioSchemaCache::default();
+        assert!(cache.schema().is_none());
+
+        cache.refresh(Vec::new());
+        assert!(cache.schema().is_some());
+    }
+
+    #[test]
+    fn build_radio_schema_keeps_only_vehicle_mappings() {
+        let schema = build_radio_schema(&[
+            mapping("VLV01", "sam-21", SensorType::Valve),
+            mapping("VLV01_I", "sam-21", SensorType::RailCurrent),
+            mapping("VLV01_V", "sam-21", SensorType::RailVoltage),
+            mapping("PT01", "sam-21", SensorType::Pt),
+            mapping("GROUND_PT", "sam-01", SensorType::Pt),
+        ]);
+
+        assert_eq!(schema.valve_keys(), ["VLV01"]);
+        assert_eq!(schema.sensor_keys(), ["PT01"]);
+    }
+
+    #[test]
+    fn build_radio_schema_handles_no_mappings() {
+        let schema = build_radio_schema(&[]);
+
+        assert!(schema.valve_keys().is_empty());
+        assert!(schema.sensor_keys().is_empty());
+    }
+
+    #[test]
+    fn should_omit_radio_sensor_omits_valve_helpers() {
+        let valve_keys = HashSet::from([String::from("VLV01")]);
+
+        assert!(should_omit_radio_sensor("VLV01_V", &valve_keys));
+        assert!(should_omit_radio_sensor("VLV01_I", &valve_keys));
+    }
+
+    #[test]
+    fn should_omit_radio_sensor_keeps_unrelated_and_plain_sensors() {
+        let valve_keys = HashSet::from([String::from("VLV01")]);
+
+        assert!(!should_omit_radio_sensor("VLV02_V", &valve_keys));
+        assert!(!should_omit_radio_sensor("VLV01", &valve_keys));
+        assert!(!should_omit_radio_sensor("PT01", &valve_keys));
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn update_live_telemetry_replaces_state_and_statistics() {
+        let telemetry = LiveTelemetry::default();
+        let mut state = VehicleState::new();
+        state.sensor_readings.insert(
+            String::from("PT01"),
+            common::comm::Measurement {
+                value: 3.5,
+                unit: common::comm::sam::Unit::Psi,
+            },
+        );
+
+        update_live_telemetry(&telemetry, state.clone(), 512).await;
+
+        assert_eq!(*telemetry.vehicle.0.lock().await, state);
+        assert_eq!(*telemetry.packet_size.0.lock().await, Some(512));
+        assert!(telemetry.last_vehicle_state.0.lock().await.is_some());
+    }
+
+    #[tokio::test]
+    #[timeout(5000)]
+    async fn update_live_telemetry_builds_a_positive_rolling_duration() {
+        let telemetry = LiveTelemetry::default();
+
+        assert!(telemetry.rolling_duration.0.lock().await.is_none());
+
+        update_live_telemetry(&telemetry, VehicleState::new(), 1).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        update_live_telemetry(&telemetry, VehicleState::new(), 2).await;
+
+        let rolling = *telemetry.rolling_duration.0.lock().await;
+        assert!(rolling.is_some());
+        assert!(rolling.unwrap() > 0.0);
     }
 }

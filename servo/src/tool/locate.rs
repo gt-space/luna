@@ -49,3 +49,31 @@ pub fn locate(args: &ArgMatches) -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arg_matches(args: &[&str]) -> clap::ArgMatches {
+        clap::Command::new("locate")
+            .arg(clap::Arg::new("subsystem").required(false))
+            .try_get_matches_from(args)
+            .expect("test arguments should be valid")
+    }
+
+    #[test]
+    fn locate_rejects_an_unknown_subsystem() {
+        let args = arg_matches(&["locate", "router"]);
+
+        let error = locate(&args).expect_err("an unknown subsystem must be rejected");
+        assert!(error.to_string().contains("router"));
+    }
+
+    #[test]
+    fn locate_rejects_an_unrecognized_prefix() {
+        let args = arg_matches(&["locate", "telemetry"]);
+
+        let error = locate(&args).expect_err("a prefix without a configured matcher must fail");
+        assert!(error.to_string().contains("Invalid subsystem"));
+    }
+}
