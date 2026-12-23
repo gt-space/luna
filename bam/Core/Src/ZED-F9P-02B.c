@@ -4,19 +4,19 @@
 /****
  *
  * I2C Interface via Fast-Mode
- * 
+ *
  * Slave Mode maximum bit rate = 400 kbps
  *  > Hold SCL LOW to pause transaction [max 20 ms]
- *  > 300 ns transition time required from SCL falling edge 
- * 
- * UBX-MON-COMMS PortId - I2C = 0x0000 
- * 
+ *  > 300 ns transition time required from SCL falling edge
+ *
+ * UBX-MON-COMMS PortId - I2C = 0x0000
+ *
  */
 
 
-/* 
+/*
 
-UBX Protocol Constants 
+UBX Protocol Constants
 
 UBX Format: [Sync Byte 1] [Sync Byte 2] [Class] [ID] [payload length]
                   [actual payload] [Checksum A] [Checksum B]
@@ -52,7 +52,7 @@ enum {
     PS_SYNC1 = 0, PS_SYNC2, PS_CLASS, PS_ID, PS_LEN1, PS_LEN2,
     PS_PAYLOAD, PS_CKA, PS_CKB,
 };
- 
+
 static struct {
     uint8_t  state;         // Which field
     uint8_t  cls;           //class byte
@@ -64,7 +64,7 @@ static struct {
     bool     want_payload;  // true if NAV-PVT is desired
     uint8_t  payload[NAV_PVT_PAYLOAD_LEN];      // Buffer that fills only if we want payload
 } s_parser;
- 
+
 
 // Read from GPS at (0xFD/0xFE) to hear if N bytes of UBX is waiting
 //Tellsyou how many bytes are waiting to be read from the GPS module.
@@ -86,7 +86,7 @@ static GPS_Status i2c_read_stream(I2C_HandleTypeDef *hi2c, uint8_t *buf, uint16_
     return (HAL_I2C_Mem_Read(hi2c, GPS_I2C_ADDR, GPS_REG_STREAM, I2C_MEMADD_SIZE_8BIT,
                               buf, len, GPS_I2C_TIMEOUT_MS) == HAL_OK) ? GPS_OK : GPS_I2C_ERROR;
 }
- 
+
 static GPS_Status i2c_write_raw(I2C_HandleTypeDef *hi2c, const uint8_t *buf, uint16_t len)
 {
     return (HAL_I2C_Master_Transmit(hi2c, GPS_I2C_ADDR, (uint8_t *)buf, len,
@@ -286,7 +286,7 @@ static bool parser_feed_byte(uint8_t b, gps_handler_t *out, GPS_Status *decoded_
 // the module how often to compute a fix (CFG-RATE) and to automatically
 // push NAV-PVT out the I2C port every time it does (CFG-MSG) -- so after
 // this, the module pushes data on its own; we don't have to keep asking.
-// 
+//
 // Need to fix.... rnalamalapu3  USING DEPRECATED MESSAGE TYPE
 //                               SENDS BOTH WITHOUT ACKNOWLEDGEMENT
 GPS_Status GPS_Init(I2C_HandleTypeDef *hi2c, gps_handler_t* gpsHandler)
@@ -356,4 +356,3 @@ GPS_Status extract_gps_data(gps_handler_t *gps_output)
     }
     return result;
 }
-

@@ -22,7 +22,7 @@
 #define GPS_I2C_ADDR_7BIT (0x42u)                 // Module 7bit adddress
 #define GPS_I2C_ADDR ((uint16_t)(GPS_I2C_ADDR_7BIT<<1)) // 0x42 is the 7-bit address, shift for STM HAL
 
-// Return data type 
+// Return data type
 typedef enum {
   GPS_OK = 0,           // GNSS_FIX is ok
   GPS_NO_NEW_DATA,      // Likely to be called a lot due to Hz mismatch
@@ -44,14 +44,14 @@ typedef struct {
 
 /**  Call once I2C is running and is used to configure measurement
  *   Returns an error if config write failed at bus level.
- * 
- */ 
+ *
+ */
 GPS_Status GPS_Init(I2C_HandleTypeDef *hi2c, gps_handler_t* gpsHandler);
 
 
 /** Call each look. gps_output position fields are modified
  *  ONLY if GPS_DATA_VALID is returned.
- * 
+ *
  */
 GPS_Status extract_gps_data(gps_handler_t *gps_output);
 
