@@ -463,21 +463,18 @@ void compute_F(arm_matrix_instance_f32* q, arm_matrix_instance_f32* sf_a, arm_ma
 	arm_mat_init_f32(&F13, 3, 3, F13Data);
 	arm_mat_mult_f32(&D_bn, &dwdv, &F13);
 
-	arm_matrix_instance_f32 F14, Omega, Bg, F16;
-	float32_t F14Data[9], OmegaData[9], inverseSFG[3], BgData[9], F16Data[9];
-
+	// F14 and F16: attitude rate sensitivity to gyro bias and scale error.
+	// Differentiating (measurement - bias) / (1 + s) with respect to s
+	// gives -(measurement - bias) / (1 + s)^2 on each body axis.
+	arm_matrix_instance_f32 F14, F16;
+	float32_t F14Data[9] = {0}, F16Data[9] = {0};
+	arm_mat_init_f32(&F14, 3, 3, F14Data);
 	arm_mat_init_f32(&F16, 3, 3, F16Data);
-
-	for (uint8_t i = 0; i < sizeof(inverseSFG) / sizeof(float32_t); i++) {
-		inverseSFG[i] = -1 / (sf_g->pData[i] + 1);
+	for (uint8_t i = 0; i < 3; i++) {
+		float32_t inv = 1.0f / (1.0f + sf_g->pData[i]);
+		F14Data[4 * i] = -inv;
+		F16Data[4 * i] = -(w_meas->pData[i] - bias_g->pData[i]) * inv * inv;
 	}
-
-	arm_mat_get_diag_f32(&(arm_matrix_instance_f32){3, 1, inverseSFG}, &F14, F14Data);
-	arm_mat_get_diag_f32(w_meas, &Omega, OmegaData);
-	arm_mat_get_diag_f32(bias_g, &Bg, BgData);
-
-	arm_mat_sub_f32(&Omega, &Bg, &F16);
-	arm_mat_scale_f32(&F16, -1.0f, &F16);
 
 	arm_matrix_instance_f32 F22, F23;
 	float32_t dpdot_dpData[9], dpdot_dvData[9];
@@ -506,18 +503,22 @@ void compute_F(arm_matrix_instance_f32* q, arm_matrix_instance_f32* sf_a, arm_ma
 	compute_dvdot_dp(phi, h, vn, ve, vd, we, &F32, dvdot_dpData PERF_PASS);
 	compute_dvdot_dv(phi, h, vn, ve, vd, we, &F33, dvdot_dvData PERF_PASS);
 
-	arm_matrix_instance_f32 F35, F37, measDiff;
-	float32_t F35Data[9], F37Data[9], measDiffBuff[9];
+	// F35 and F37: NED velocity rate sensitivity to accel bias and scale
+	// error. D_nb already holds the negated body-to-NED rotation from F31.
+	// Each body-axis derivative scales its corresponding rotation column.
+	arm_matrix_instance_f32 F35, F37;
+	float32_t F35Data[9], F37Data[9];
 	arm_mat_init_f32(&F35, 3, 3, F35Data);
 	arm_mat_init_f32(&F37, 3, 3, F37Data);
-
-	float32_t inverseSFa[9] = {(1.0f / (1 + sf_a->pData[0])), 0, 0, 0, (1.0f / (1 + sf_a->pData[1])), 0, 0, 0, (1.0f / (1 + sf_a->pData[2]))};
-	float32_t tempBuff[3];
-
-	arm_mat_mult_f32(&D_nb, &(arm_matrix_instance_f32){3, 3, inverseSFa}, &F35);
-	arm_mat_sub_f32(a_meas, bias_a, &(arm_matrix_instance_f32){3, 1, tempBuff});
-	arm_mat_get_diag_f32(&(arm_matrix_instance_f32){3, 1, tempBuff}, &measDiff, measDiffBuff);
-	arm_mat_mult_f32(&D_nb, &measDiff, &F37);
+	for (uint8_t col = 0; col < 3; col++) {
+		float32_t inv = 1.0f / (1.0f + sf_a->pData[col]);
+		float32_t scaleTerm = (a_meas->pData[col] - bias_a->pData[col]) * inv * inv;
+		for (uint8_t row = 0; row < 3; row++) {
+			uint8_t idx = 3 * row + col;
+			F35Data[idx] = D_nb.pData[idx] * inv;
+			F37Data[idx] = D_nb.pData[idx] * scaleTerm;
+		}
+	}
 
 	memset(FBuff, 0, 21 * 21 * sizeof(float32_t));
 	arm_mat_init_f32(F, 21, 21, FBuff);
@@ -619,20 +620,25 @@ void compute_G(arm_matrix_instance_f32* sf_g, arm_matrix_instance_f32* sf_a, arm
 
 	arm_mat_eye_f32(&eye3, eye3Buff, 3);
 
-    memset(GBuff, 0, 21 * 12 * sizeof(float32_t));
-    arm_mat_init_f32(G, 21, 12, GBuff);
+	// Each 3x3 block maps a noise source (columns ordered as in compute_Q0)
+	// to an error-state derivative (rows use the 21-element error state).
+	// Position (3..5), gyro scale (15..17) and accel scale (18..20)
+	// have no direct process noise in this model.
+	memset(GBuff, 0, 21 * 12 * sizeof(float32_t));
+	arm_mat_init_f32(G, 21, 12, GBuff);
 
-	// G11 -> (0, 0)
-    arm_mat_place_f32(&G11, G, 0, 0);
+	// Gyro measurement noise (0..2) drives attitude error after scale correction.
+	arm_mat_place_f32(&G11, G, 0, 0);
 
-    // G33 → (12,6)
-    arm_mat_place_f32(&G33, G, 6, 6);
+	// Gyro bias random walk (3..5) drives body-axis gyro bias errors directly.
+	arm_mat_place_f32(&eye3, G, 9, 3);
 
-    // eye3 → (9, 3)
-    arm_mat_place_f32(&eye3, G, 9, 3);
+	// Accel measurement noise (6..8) drives NED velocity error after scale
+	// correction and rotation from body to NED.
+	arm_mat_place_f32(&G33, G, 6, 6);
 
-    // eye3 → (12, 9)
-    arm_mat_place_f32(&eye3, G, 15, 9);
+	// Accel bias random walk (9..11) drives body-axis accel bias errors directly.
+	arm_mat_place_f32(&eye3, G, 12, 9);
 
 	PERF_END(PERF_COMPUTE_G, 1);
 }

@@ -695,6 +695,9 @@ int main(void)
 
 	// Number of iterations of EKF
 	uint32_t numIterations = 0;
+	#ifdef CSV_REPLAY_ENABLE
+	uint32_t previousReplayTimeMs = 0;
+	#endif
 
 		// HTIM13 and HTIM14 operate at 100 Hz and 400 Hz respectively and call
 		// the HAL_TIM_PeriodElapsedCallback() function once the period has ellapsed.
@@ -737,6 +740,16 @@ int main(void)
 			(void)sd_log_fatfs_close();
 			Error_Handler();
 		}
+
+		// Keep the nominal 5 ms step for the first row only.
+		if (numIterations > 0) {
+			// Reject duplicate or decreasing timestamps before dividing by dt.
+			if (replaySample.time_ms <= previousReplayTimeMs) {
+				Error_Handler();
+			}
+			dt = (replaySample.time_ms - previousReplayTimeMs) / 1000.0f;
+		}
+		previousReplayTimeMs = replaySample.time_ms;
 		#endif
 
 		#ifdef PERF_ANALYSIS
@@ -863,15 +876,16 @@ int main(void)
 
 		// GPS Data for filter
 		#ifdef CSV_REPLAY_ENABLE
-		memcpy(llaBuff, replaySample.gps, sizeof(llaBuff));
 		gpsHandler->longitude = replaySample.gps[0];
 		gpsHandler->latitude = replaySample.gps[1];
 		gpsHandler->altitude = replaySample.gps[2];
-		#else
-		llaBuff[0] = gpsHandler->longitude;
-		llaBuff[1] = gpsHandler->latitude;
-		llaBuff[2] = gpsHandler->altitude;
 		#endif
+
+		// Both sources feed EKF position states x[4..6] in latitude, longitude,
+		// altitude order. The FC/log format below keeps longitude first.
+		llaBuff[0] = gpsHandler->latitude;
+		llaBuff[1] = gpsHandler->longitude;
+		llaBuff[2] = gpsHandler->altitude;
 
 		// magData carries GPS LLA to the FC/log; the EKF reads the real mag
 		// from magDataStaging (only written by gather_mag_data in this loop).

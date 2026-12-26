@@ -34,32 +34,17 @@ float32_t RqInitData[] = {2.5e-5, 0, 0,
 					   	  0, 2.5e-5, 0,
 						  0, 0, 2.5e-5};
 
-// The initial state of the filter. Should be initialized by current attitude,
-// current locations (lat, long, altitude), biases, and scale factors. xInit
-// Quaternion is scalar-first (see quaternion2DCM). (1,0,0,0) = body frame
-// aligned with NED: board flat, component side up, -y edge to true north.
-float32_t xInitData[22*1] =  {1.0f,
-						  0.0f,
-						  0.0f,
-						  0.0f,
-						  31.120377f,
-						  -86.084124f,
-						  43.0f,
-						  0.03141732f, // gyro
-						  -0.01644599f,
-						  0.01037885f,
-						  0.15127116f, // accel
-						  -0.24429681f,
-						  -0.10136852f,
-						  0,
-						  0,
-						  0,
-						  0,
-						  0,
-						  0,
-						  0,
-						  0,
-						  0};
+// Default nominal state at rest. The scalar-first identity quaternion aligns
+// the body with NED: board flat, component side up, -y edge to true north.
+float32_t xInitData[22*1] = {
+	1.0f, 0.0f, 0.0f, 0.0f,                 //  0..3  Quaternion (w, x, y, z)
+	31.120377f, -86.084124f, 43.0f,         //  4..6  Latitude (deg), longitude (deg), altitude (m)
+	0.0f, 0.0f, 0.0f,                       //  7..9  NED velocity (m/s)
+	0.03141732f, -0.01644599f, 0.01037885f, // 10..12 Gyro bias (rad/s)
+	0.15127116f, -0.24429681f, -0.10136852f, // 13..15 Accel bias (m/s^2)
+	0.0f, 0.0f, 0.0f,                       // 16..18 Gyro scale errors
+	0.0f, 0.0f, 0.0f                        // 19..21 Accel scale errors
+};
 
 // Gyro Covariance Data
 float32_t nu_gv_data[3*3] = {0.01f, 0, 0,
@@ -155,6 +140,7 @@ void ekf_init(arm_matrix_instance_f32* xPrev,
 	// using xInit and PInit defined in this file
 	get_x0(xPrev);
 	get_P0(PPrev);
+	get_Q0(Q);
 
 	// Initializes the barometer measurement Jacobian (H),
 	// the GPS measurement Jacobian (Hb),

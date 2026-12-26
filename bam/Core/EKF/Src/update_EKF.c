@@ -111,7 +111,17 @@ bool mainChuteCheck(float32_t altNow, uint32_t* altStart, uint32_t currentTime) 
  * 6. Ensures the updated covariance matrix remains positive semi-definite by
  *    correcting negative eigenvalues if necessary.
  *
- * @param[in]  xPrev        	Previous state vector (21×1 or 22×1 including augmented states).
+ * @param[in]  xPrev        	Previous nominal state vector (22 x 1, zero-based).
+ *   x[0..3]   Attitude quaternion (w, x, y, z), body to NED
+ *   x[4..6]   Latitude (deg), longitude (deg), altitude (m)
+ *   x[7..9]   North, east, down velocity (m/s)
+ *   x[10..12] Gyroscope bias (X, Y, Z in rad/s)
+ *   x[13..15] Accelerometer bias (X, Y, Z in m/s^2)
+ *   x[16..18] Gyroscope fractional scale errors (X, Y, Z)
+ *   x[19..21] Accelerometer fractional scale errors (X, Y, Z)
+ * Scale errors are dimensionless. Each axis uses (measurement - bias) / (1 + error).
+ * The 21-element error state replaces the quaternion with three attitude errors,
+ * so each subsequent index is one lower than in the nominal state.
  * @param[in]  PPrev        	Previous covariance matrix (21×21).
  * @param[in]  Q            	Process noise covariance matrix (12×12).
  * @param[in]  H            	Measurement model matrix (variable size).
