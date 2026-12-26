@@ -179,10 +179,10 @@ void update_EKF(arm_matrix_instance_f32* xPrev,
 			  gBiasData[3], aBiasData[3], gSFData[3],
 			  aSFData[3], wHatData[3], aHatNBuff[3];
 
-	float32_t phi = xPrev->pData[4];
-	float32_t h = xPrev->pData[6];
-	float32_t vn = xPrev->pData[7];
-	float32_t ve = xPrev->pData[8];
+	float32_t phi = xPrev->pData[4]; // latitude (degrees)
+	float32_t h = xPrev->pData[6];   // altitude (meters)
+	float32_t vn = xPrev->pData[7];  // north velocity (m/s)
+	float32_t ve = xPrev->pData[8];  // east velocity (m/s)
 
 	// Fill the components of the state vector defined with the values from
 	// the current state

@@ -150,9 +150,9 @@ void compute_dvdot_dp(float32_t phi, float32_t h, float32_t vn, float32_t ve, fl
     float32_t Y33 = (ve*ve)/(Rlamb_h2) + (vn*vn)/(Rphi_h2) + dg_dh;
 
     // Fill CMSIS-DSP buffer (row-major order)
-    dvdotBuff[0] = Y11; dvdotBuff[1] = 0.0f; dvdotBuff[2] = Y13;
-    dvdotBuff[3] = Y21; dvdotBuff[4] = 0.0f; dvdotBuff[5] = Y23;
-    dvdotBuff[6] = Y31; dvdotBuff[7] = 0.0f; dvdotBuff[8] = Y33;
+    dvdotBuff[0] = deg2rad(Y11); dvdotBuff[1] = 0.0f; dvdotBuff[2] = Y13;
+    dvdotBuff[3] = deg2rad(Y21); dvdotBuff[4] = 0.0f; dvdotBuff[5] = Y23;
+    dvdotBuff[6] = deg2rad(Y31); dvdotBuff[7] = 0.0f; dvdotBuff[8] = Y33;
 
     // Initialize CMSIS-DSP matrix
     arm_mat_init_f32(dvdot_dp, 3, 3, dvdotBuff);
@@ -193,7 +193,7 @@ void compute_dvdot_dv(float32_t phi, float32_t h, float32_t vn, float32_t ve, fl
 
     // Compute matrix elements
     float32_t Z11 = vd / Rphi_h;
-    float32_t Z12 = (-2.0f * ve * tanphi) / Rlamb_h + 2.0f * we * sinphi;
+    float32_t Z12 = (-2.0f * ve * tanphi) / Rlamb_h - 2.0f * we * sinphi;
     float32_t Z13 = vn / Rphi_h;
 
     float32_t Z21 = (ve * tanphi) / Rlamb_h + 2.0f * we * sinphi;
@@ -254,9 +254,9 @@ void compute_dwdp(float32_t phi, float32_t h, float32_t ve, float32_t vn, float3
                     + (ve * tan_phi / (RLh * RLh)) * dR_lamb_dphi;
     float32_t m33 = (ve * tan_phi) / (RLh * RLh);
 
-    dwdpBuffer[0] = m11; dwdpBuffer[1] = 0.0f; dwdpBuffer[2] = m13;
-    dwdpBuffer[3] = m21; dwdpBuffer[4] = 0.0f; dwdpBuffer[5] = m23;
-    dwdpBuffer[6] = m31; dwdpBuffer[7] = 0.0f; dwdpBuffer[8] = m33;
+    dwdpBuffer[0] = deg2rad(m11); dwdpBuffer[1] = 0.0f; dwdpBuffer[2] = m13;
+    dwdpBuffer[3] = deg2rad(m21); dwdpBuffer[4] = 0.0f; dwdpBuffer[5] = m23;
+    dwdpBuffer[6] = deg2rad(m31); dwdpBuffer[7] = 0.0f; dwdpBuffer[8] = m33;
 
     arm_mat_init_f32(dwdp, 3, 3, dwdpBuffer);
 
