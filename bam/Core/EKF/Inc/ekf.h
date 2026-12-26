@@ -23,6 +23,17 @@
 
 #include "comms.h"
 #include "performance.h"
+
+#ifdef CSV_REPLAY_ENABLE
+typedef struct {
+    float32_t innovation, variance;
+    float32_t attitude_gain[3];
+    float32_t north_gain, east_gain;
+    bool rejected;
+} replay_baro_debug_t;
+
+extern replay_baro_debug_t replayBaroDebug;
+#endif
 #include "main.h"
 
 #define CREATE_MAT_F32(name, rows, cols)              \

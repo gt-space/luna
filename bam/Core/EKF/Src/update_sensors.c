@@ -1,4 +1,9 @@
 #include "ekf.h"
+#include <math.h>
+
+#ifdef CSV_REPLAY_ENABLE
+replay_baro_debug_t replayBaroDebug;
+#endif
 
 static float32_t eye6Buff[6*6] = {1,0,0,0,0,0,
 								  0,1,0,0,0,0,
@@ -31,6 +36,49 @@ static float32_t eye21Buff[21*21] = {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 
 const arm_matrix_instance_f32 eye6 = {.numCols=6, .numRows=6, .pData = eye6Buff};
 const arm_matrix_instance_f32 eye21 = {.numCols=21, .numRows=21, .pData = eye21Buff};
+
+// Scalar-first, right-multiplicative attitude error. The first three entries
+// of deltaX are the body-frame correction in radians.
+static void inject_attitude(const arm_matrix_instance_f32* state, float32_t deltaX[21],
+                            float32_t qPlus[4]) {
+	arm_matrix_instance_f32 q = {4, 1, state->pData};
+	arm_matrix_instance_f32 alpha = {3, 1, deltaX};
+	arm_matrix_instance_f32 Xi, dq;
+	float32_t XiData[12], dqData[4], corrected[4];
+
+	arm_quaternion_calculate_Xi(&q, &Xi, XiData);
+	arm_mat_init_f32(&dq, 4, 1, dqData);
+	arm_mat_mult_f32(&Xi, &alpha, &dq);
+	for (uint8_t i = 0; i < 4; i++) {
+		corrected[i] = q.pData[i] + 0.5f * dqData[i];
+	}
+	arm_quaternion_normalize_f32(corrected, qPlus, 1);
+}
+
+// Apply the 3x3 attitude reset to a column (stride 21) or row (stride 1).
+static void reset_triplet(float32_t* p, uint8_t stride, const float32_t J[9]) {
+	const float32_t x = p[0], y = p[stride], z = p[2 * stride];
+	for (uint8_t i = 0; i < 3; i++) {
+		p[i * stride] = J[3*i] * x + J[3*i+1] * y + J[3*i+2] * z;
+	}
+}
+
+static void reset_attitude_covariance(float32_t P[21*21], const float32_t deltaX[21]) {
+	// Normalized Xi injection uses dq(alpha) = normalize([1, alpha/2]).
+	// Linearizing dq(alpha)^-1 * dq(alpha + error) at zero error gives
+	// J = (I - skew(u)) / (1 + u'u), u = alpha/2.
+	const float32_t x = 0.5f * deltaX[0], y = 0.5f * deltaX[1], z = 0.5f * deltaX[2];
+	const float32_t s = 1.0f / (1.0f + x*x + y*y + z*z);
+	const float32_t J[9] = {s, s*z, -s*y, -s*z, s, s*x, s*y, -s*x, s};
+
+	// After Joseph update, P <- diag(J,I18) P diag(J,I18)^T in place.
+	for (uint8_t col = 0; col < 21; col++) {
+		reset_triplet(&P[col], 21, J);
+	}
+	for (uint8_t row = 0; row < 21; row++) {
+		reset_triplet(&P[21 * row], 1, J);
+	}
+}
 
 // we call this if GPS measurement comes in
 void update_GPS(const arm_matrix_instance_f32* x_minus, const arm_matrix_instance_f32* P_minus, const arm_matrix_instance_f32* H,
@@ -109,8 +157,7 @@ void update_GPS(const arm_matrix_instance_f32* x_minus, const arm_matrix_instanc
 	arm_mat_init_f32(x_plus, 22, 1, xPlusData);
 
 	// Update state components
-	// Quaternion: unchanged
-	memcpy(&x_plus->pData[0], &x_minus->pData[0], 4 * sizeof(float32_t));
+	inject_attitude(x_minus, Delta_x_data, x_plus->pData);
 	arm_add_f32(&x_minus->pData[4],  &Delta_x_vec.pData[3],  &x_plus->pData[4],  3);
 	arm_add_f32(&x_minus->pData[7],  &Delta_x_vec.pData[6],  &x_plus->pData[7],  3);
 	arm_add_f32(&x_minus->pData[10], &Delta_x_vec.pData[9],  &x_plus->pData[10], 3);
@@ -182,6 +229,7 @@ void update_GPS(const arm_matrix_instance_f32* x_minus, const arm_matrix_instanc
 	// Sum: P_plus = temp2 + KRK
 	arm_mat_init_f32(P_plus, 21, 21, P_plus_data);
 	arm_mat_add_f32(&temp2_mat, &KRK_mat, P_plus);
+	reset_attitude_covariance(P_plus_data, Delta_x_data);
 
 	PERF_END(PERF_GPS, 1);
 }
@@ -506,6 +554,25 @@ void update_baro_new(const arm_matrix_instance_f32* xMinus, const arm_matrix_ins
 	// Hb*PMinus*Hb' + Rb — only index 5 survives the dot product
 	temp2 = temp1[5] * h5 + Rb;
 
+	// Scalar barometer NIS = innovation^2 / S. Accept up to and including 3 sigma.
+	const float32_t nisLimit = 9.0f;
+	float32_t innovation = pressMeas - filter_P(xMinus->pData[6]);
+	if (!isfinite(temp2) || temp2 <= 0.0f || !isfinite(innovation) ||
+	    innovation * innovation > nisLimit * temp2) {
+		// No correction or uncertainty reduction for a rejected measurement.
+		arm_mat_init_f32(xPlus, 22, 1, xPlusData);
+		arm_mat_init_f32(Pplus, 21, 21, pPlusData);
+		memcpy(xPlusData, xMinus->pData, 22 * sizeof(float32_t));
+		memcpy(pPlusData, PMinus->pData, 21 * 21 * sizeof(float32_t));
+		#ifdef CSV_REPLAY_ENABLE
+		replayBaroDebug = (replay_baro_debug_t){
+			.innovation = innovation, .variance = temp2, .rejected = true
+		};
+		#endif
+		PERF_END(PERF_BARO, 1);
+		return;
+	}
+
 	// PMinus*Hb' — column 5 of PMinus scaled by h5
 	// PMinus is symmetric so this equals row 5, same as temp1
 	float32_t invS = 1.0f / temp2;
@@ -513,9 +580,15 @@ void update_baro_new(const arm_matrix_instance_f32* xMinus, const arm_matrix_ins
 		KData[row] = temp1[row] * invS;
 	}
 
-	// Delta X = K * (pressMeas - hbFunc)
-	float32_t hbFunc = filter_P(xMinus->pData[6]);
-	float32_t innovation = pressMeas - hbFunc;
+	#ifdef CSV_REPLAY_ENABLE
+	replayBaroDebug = (replay_baro_debug_t){
+		.innovation = innovation,
+		.variance = temp2,
+		.attitude_gain = {KData[0], KData[1], KData[2]},
+		.north_gain = KData[6],
+		.east_gain = KData[7],
+	};
+	#endif
 
 	float32_t deltaXData[21];
 	for (uint8_t i = 0; i < 21; i++) {
@@ -525,10 +598,7 @@ void update_baro_new(const arm_matrix_instance_f32* xMinus, const arm_matrix_ins
 	// State update
 	arm_mat_init_f32(xPlus, 22, 1, xPlusData);
 
-	for (uint8_t i = 0; i < 4; i++) {
-		xPlus->pData[i] = xMinus->pData[i];
-	}
-
+	inject_attitude(xMinus, deltaXData, xPlus->pData);
 	arm_add_f32(&xMinus->pData[4],  &deltaXData[3],  &xPlus->pData[4],  3);
 	arm_add_f32(&xMinus->pData[7],  &deltaXData[6],  &xPlus->pData[7],  3);
 	arm_add_f32(&xMinus->pData[10], &deltaXData[9],  &xPlus->pData[10], 3);
@@ -585,6 +655,7 @@ void update_baro_new(const arm_matrix_instance_f32* xMinus, const arm_matrix_ins
 	}
 
 	arm_mat_init_f32(Pplus, 21, 21, pPlusData);
+	reset_attitude_covariance(pPlusData, deltaXData);
 	PERF_END(PERF_KALMAN_COVARIANCE_UPDATE, 3);
 
 	PERF_END(PERF_BARO, 1);

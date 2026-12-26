@@ -27,6 +27,8 @@
 #define SD_LOG_FLAG_MAG_VALID  (1U << 2)
 #define SD_LOG_FLAG_GPS_VALID  (1U << 3)
 #define SD_LOG_FLAG_IMU2_VALID (1U << 4)
+#define SD_LOG_FLAG_BARO_DEBUG (1U << 5)  // Replay SD copy carries barometer diagnostics
+#define SD_LOG_FLAG_BARO_REJECTED (1U << 6)
 
 /** Log-only LSM6DSV32X on SPI1 (body frame; m/s^2, rad/s). */
 typedef struct {  // not packed: all floats, and main.c passes field pointers

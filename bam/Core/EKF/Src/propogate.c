@@ -253,7 +253,7 @@ void compute_vdot(float32_t phi, float32_t h, float32_t vn, float32_t ve, float3
  * @param[in]  w_meas    Measured angular rate (rad/s).
  * @param[in]  P         Current state covariance matrix (21×21).
  * @param[in]  Q         Continuous-time process noise covariance (12×12).
- * @param[in]  phi       Geodetic latitude [rad].
+ * @param[in]  phi       Geodetic latitude [degrees].
  * @param[in]  h         Altitude above reference ellipsoid [m].
  * @param[in]  vn        North velocity [m/s].
  * @param[in]  ve        East velocity [m/s].
@@ -467,11 +467,11 @@ void propogate(arm_matrix_instance_f32* xMinus, arm_matrix_instance_f32* PMinus,
 	arm_matrix_instance_f32 qdot, pdot, vdot, Pdot;
 	float32_t qDotBuff[4], pDotBuff[3], vDotBuff[3], PdotBuff[21*21];
 
-	float32_t phi = xMinus->pData[4];
-	float32_t h = xMinus->pData[6];
-	float32_t vn = xMinus->pData[7];
-	float32_t ve = xMinus->pData[8];
-	float32_t vd = xMinus->pData[9];
+	float32_t phi = xMinus->pData[4]; // latitude (degrees)
+	float32_t h = xMinus->pData[6];	  // altitude (meters)
+	float32_t vn = xMinus->pData[7];  // north velocity (m/s)
+	float32_t ve = xMinus->pData[8];  // east velocity (m/s)
+	float32_t vd = xMinus->pData[9];  // down velocity (m/s)
 
 	// Computes the time derivative of our quaternion, position, velocity,
 	// and covariance.

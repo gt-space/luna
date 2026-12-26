@@ -736,6 +736,8 @@ int main(void)
 
 		#ifdef CSV_REPLAY_ENABLE
 		csv_replay_sample_t replaySample;
+		// No barometer update this row means zero gains and no valid variance.
+		replayBaroDebug = (replay_baro_debug_t){0};
 		if (!csv_replay_next(&replaySample)) {
 			(void)sd_log_fatfs_close();
 			Error_Handler();
@@ -986,7 +988,16 @@ int main(void)
 		// Write the completed sample to the SD card.
 		PERF_START(9);
 		#ifdef CSV_REPLAY_ENABLE
-		if (sd_log_fatfs_record(&doubleBuffReco[writeIdx], &imu2Data, get_system_time(),
+		// Repurpose only the SD copy. The FC still receives the original fields.
+		reco_message_t replayLog = doubleBuffReco[writeIdx];
+		memcpy(replayLog.gpsData, replayBaroDebug.attitude_gain, sizeof replayLog.gpsData);
+		replayLog.isns_baroa_filt = replayBaroDebug.innovation;
+		replayLog.isns_maga_filt = replayBaroDebug.variance;
+		replayLog.v_rail_5v = replayBaroDebug.north_gain;
+		replayLog.v_rail_12v = replayBaroDebug.east_gain;
+		if (sd_log_fatfs_record(&replayLog, &imu2Data, get_system_time(),
+				SD_LOG_FLAG_BARO_DEBUG |
+				(replayBaroDebug.rejected ? SD_LOG_FLAG_BARO_REJECTED : 0U) |
 				(imu2Valid ? SD_LOG_FLAG_IMU2_VALID : 0U) |
 				(launched ? SD_LOG_FLAG_LAUNCHED : 0U) |
 				(baroValid ? SD_LOG_FLAG_BARO_VALID : 0U) |
