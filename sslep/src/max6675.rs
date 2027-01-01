@@ -31,7 +31,7 @@ impl<CS: GpioPin> Max6675<CS> {
         let options = SpidevOptions::new()
             .bits_per_word(8)
             // Verify SPI mode (Mode 0 vs. Mode 1) against your MAX6675 hardware wiring.
-            .spi_mode(SpiModeFlags::SPI_MODE_0)
+            .mode(SpiModeFlags::SPI_MODE_0)
             .max_speed_hz(1_000_000)
             .build();
         spi.configure(&options)?;

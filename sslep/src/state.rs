@@ -314,7 +314,7 @@ fn poll_thermocouples(thermocouples: &mut [ThermocoupleSensor]) -> Vec<SslepData
             Ok(celsius) => {
                 datapoints.push(SslepDataPoint::Sensor(SslepSensorDataPoint {
                     channel: (index + 1) as u32,
-                    channel_type: SslepChannelType::Tc,
+                    channel_type: SslepChannelType::Thermocouple,
                     // Convert Celsius → Kelvin for flight ingestion.
                     value: f64::from(celsius) + 273.15,
                     timestamp,

@@ -11,7 +11,7 @@ use common::comm::{
     sslep::{SslepControlMessage, SslepDataPoint},
 };
 
-use jeflog::{pass, warn};
+use jeflog::warn;
 
 use crate::{
     state::{AbortInfo, ConnectData},
@@ -263,7 +263,7 @@ pub fn check_heartbeat(
     // did not receive anything in data socket, so now checking for command
     // have to peek and not recv so that the command remains in the buffer
     // for when it must be executed later on
-    match command_socket.peek_from(&mut command_buffer) {
+    match my_commmand_socket.peek_from(&mut command_buffer) {
         Ok((size, _)) => {
             match postcard::from_bytes::<SslepControlMessage>(&command_buffer[..size]) {
                 Ok(_) => return (Instant::now(), false), // don't care about contents
